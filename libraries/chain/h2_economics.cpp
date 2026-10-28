@@ -33,8 +33,10 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/issuance_evaluator.hpp>
 #include <graphene/chain/issuance_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/liquidity_pool_object.hpp>
 #include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/vault_object.hpp>
 #include <graphene/chain/vesting_balance_object.hpp>
 #include <graphene/chain/oracle_substrate.hpp>
@@ -1219,3 +1221,33 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::reward_pool_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::guard_state_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::tripwire_state_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::recovery_state_object )
+
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::reference_asset_object, (graphene::db::object),
+                    (creator)
+                    (symbol)
+                    (precision)
+                    (description)
+                  )
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::winddown_vault_object, (graphene::db::object),
+                    (pair)
+                    (source_vault)
+                    (segregated_bond)
+                    (total_claims)
+                    (claimed_total)
+                    (paid_total)
+                    (senior_paid)
+                    (junior_paid)
+                    (haircut_bps)
+                    (state)
+                  )
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::winddown_claim_object, (graphene::db::object),
+                    (winddown)
+                    (claimant)
+                    (tranche)
+                    (claim_amount)
+                    (payout)
+                  )
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::reference_asset_object )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::winddown_vault_object )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::winddown_claim_object )

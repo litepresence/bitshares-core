@@ -42,8 +42,6 @@ add_library( graphene_chain
              credit_offer_evaluator.cpp
              oracle_evaluator.cpp
              reference_asset_object.cpp
-             vault_evaluator.cpp
-             vault_lifecycle_evaluator.cpp
              vault_object.cpp
              issuance.cpp
              challenge_evaluator.cpp

@@ -65,10 +65,8 @@
 #include <graphene/chain/confidential_evaluator.hpp>
 #include <graphene/chain/credit_offer_evaluator.hpp>
 #include <graphene/chain/oracle_evaluator.hpp>
-#include <graphene/chain/vault_evaluator.hpp>
 #include <graphene/chain/bond_evaluator.hpp>
 #include <graphene/chain/challenge_evaluator.hpp>
-#include <graphene/chain/vault_lifecycle_evaluator.hpp>
 #include <graphene/chain/accs_evaluator.hpp>
 #include <graphene/chain/accs_object.hpp>
 #include <graphene/chain/h2_economics_evaluator.hpp>
@@ -173,17 +171,12 @@ void database::initialize_evaluators()
    register_evaluator<oracle_delete_evaluator>();
    register_evaluator<oracle_publish_evaluator>();
    register_evaluator<reference_asset_create_evaluator>();
-   register_evaluator<vault_register_evaluator>();
-   register_evaluator<vault_bond_lock_evaluator>();
    register_evaluator<oracle_bond_lock_evaluator>();
    register_evaluator<oracle_bond_release_evaluator>();
    register_evaluator<vault_challenge_evaluator>();
    register_evaluator<oracle_dispute_evaluator>();
    register_evaluator<oracle_dispute_escalate_evaluator>();
    register_evaluator<challenge_vote_evaluator>();
-   register_evaluator<vault_rotate_evaluator>();
-   register_evaluator<vault_bond_release_evaluator>();
-   register_evaluator<vault_resolve_evaluator>();
    register_evaluator<oracle_foreign_publish_evaluator>();
    register_evaluator<accs_declare_gateway_evaluator>();
    register_evaluator<accs_deactivate_gateway_evaluator>();
@@ -192,8 +185,6 @@ void database::initialize_evaluators()
    register_evaluator<accs_match_offer_evaluator>();
    register_evaluator<accs_fulfill_evaluator>();
    register_evaluator<accs_claim_griefing_evaluator>();
-   register_evaluator<pair_freeze_evaluator>();
-   register_evaluator<winddown_claim_evaluator>();
    register_evaluator<oracle_fallback_set_evaluator>();
    register_evaluator<oracle_unfreeze_evaluator>();
    register_evaluator<seasoning_verify_evaluator>();

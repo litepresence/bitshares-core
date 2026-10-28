@@ -100,6 +100,31 @@ void h2_issue_verify_bands( const reserve_object& r )
               ("s", stable_sum)("b", r.stable_supply) );
 }
 
+/// R17-A: the exported center-out band spend. Moved here from
+/// vault_lifecycle_evaluator.cpp during XM-03 (H2-only file removal).
+/// Declared in issuance_evaluator.hpp next to h2_issue_ensure_bands.
+void h2_issue_bands_spend( vector<share_type>& bands, share_type amount )
+{
+   h2_issue_ensure_bands( bands );
+   // NC-07: the table is sized by DEDUCTION, never by an explicit
+   // N_BANDS bound: a fixed-size `order[7]` stays well-formed when the band
+   // count is raised (its tail is silently zero-filled, and band 0 would be
+   // hit twice), while the form below turns that bump into a compile error.
+   static const uint32_t order[] = { 3, 4, 2, 5, 1, 6, 0 };
+   static_assert( sizeof( order ) / sizeof( order[0] ) == GRAPHENE_H2_ISSUE_N_BANDS,
+                  "Band spend order must cover exactly GRAPHENE_H2_ISSUE_N_BANDS bands" );
+   share_type remaining = amount;
+   for( uint32_t k = 0; k < GRAPHENE_H2_ISSUE_N_BANDS && remaining > share_type( 0 ); ++k )
+   {
+      share_type& band = bands[ order[k] ];
+      const share_type take = std::min( band, remaining );
+      band -= take;
+      remaining -= take;
+   }
+   FC_ASSERT( remaining == share_type( 0 ),
+              "Band spend exceeds the partitioned total; conservation broken" );
+}
+
 namespace {
 
 using boost::multiprecision::uint256_t;

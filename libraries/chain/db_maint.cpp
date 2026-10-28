@@ -44,7 +44,6 @@
 #include <graphene/chain/ticket_object.hpp>
 #include <graphene/chain/vesting_balance_object.hpp>
 #include <graphene/chain/challenge_evaluator.hpp>
-#include <graphene/chain/vault_lifecycle_evaluator.hpp>
 #include <graphene/chain/accs_evaluator.hpp>
 #include <graphene/chain/h2_economics_evaluator.hpp>
 #include <graphene/chain/seasoning_evaluator.hpp>
@@ -1618,9 +1617,6 @@ void database::perform_chain_maintenance( const signed_block& next_block )
     // merged order is tracked in build/ACTIVATION-CHECKLIST.md. process_budget
     // stays last (it needs the final next_maintenance_time).
     process_expired_h2_challenges(*this);
-   // H2c vault lifecycle: 150% coverage rule -> mint halt -> 36h top-up ->
-   // auto wind-down + seizure (inventory OQ-09/OQ-19 vehicles). Pre-fork no-op.
-   process_h2_vault_maintenance(*this);
    // H2d oracle economics: reward-pool sweep + pro-rata payouts, guard rate
    // windows, Recovery scope, tripwire ladder. Pre-fork no-op.
    process_h2_oracle_economics(*this);

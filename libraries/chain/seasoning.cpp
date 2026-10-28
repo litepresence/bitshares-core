@@ -23,6 +23,7 @@
  */
 #include <graphene/chain/seasoning_evaluator.hpp>
 #include <graphene/chain/seasoning_object.hpp>
+#include <graphene/chain/oracle_substrate.hpp>
 
 #include <graphene/chain/asset_object.hpp>
 #include <graphene/chain/bond_object.hpp>
@@ -129,14 +130,6 @@ share_type h2_seasoning_oracle_backing( const database& d, oracle_id_type oid )
       if( !bitr->slashed )
          backing = h2_seasoning_sat_add( backing, bitr->bond_amount );
    return backing;
-}
-
-const seasoning_record_object* h2_find_seasoning( const database& d, asset_id_type pair )
-{
-   const auto& idx = d.get_index_type<seasoning_record_index>()
-                        .indices().get<by_seasoning_pair>();
-   const auto itr = idx.find( pair );
-   return itr == idx.end() ? nullptr : &*itr;
 }
 
 } // namespace
@@ -256,25 +249,6 @@ void process_h2_seasoning( database& d )
    }
 }
 
-bool h2_seasoning_complete( const database& d, asset_id_type pair )
-{
-   const seasoning_record_object* r = h2_find_seasoning( d, pair );
-   if( r == nullptr )
-      return false;
-   // R11R2 fail-closed: an unbound pair names no bonded price series, so it
-   // never reads complete no matter what the swept minimums say (pre-bind
-   // sweeps are skipped outright, leaving the saturating genesis minimums in
-   // place -- without this the skip would read open after 90 days).
-   const auto& vault_idx = d.get_index_type<vault_index>().indices().get<by_vault_pair>();
-   const auto vitr = vault_idx.find( pair );
-   if( vitr == vault_idx.end() || !vitr->bound_oracle.valid() )
-      return false;
-   const auto now = d.head_block_time();
-   return ( now >= r->window_start + GRAPHENE_H2_SEASONING_WINDOW_SEC )
-       && r->min_vault_bps >= GRAPHENE_H2_SEASONING_VAULT_MIN_BPS
-       && r->min_oracle_bps >= GRAPHENE_H2_SEASONING_ORACLE_MIN_BPS
-       && r->verifier_set;
-}
 
 void_result seasoning_verify_evaluator::do_evaluate( const seasoning_verify_operation& op )
 { try {

@@ -33,6 +33,7 @@
 #include <graphene/chain/h2_economics_object.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/oracle_substrate.hpp>
 #include <graphene/chain/seasoning_evaluator.hpp>
 #include <graphene/protocol/vault_lifecycle_ops.hpp>
 #include <graphene/chain/vault_object.hpp>
@@ -65,27 +66,6 @@ void h2_issue_ensure_bands( vector<share_type>& bands )
    }
 }
 
-/// Saturating share addition (Recovery-scope h2_sat_add precedent):
-/// pair-level totals can in principle exceed int64 while comparisons only
-/// need monotonicity. Checked share math (+=) still throws on overflow at
-/// the object write; this helper is for read-side sums only. External
-/// linkage (declared in issuance_evaluator.hpp, not in the anonymous
-/// helpers below): asset_evaluator.cpp, vault_evaluator.cpp, and
-/// vault_lifecycle_evaluator.cpp all project pilot-cap restore face through
-/// it, exactly as h2_issue_ensure_bands above.
-share_type h2_issue_sat_add( share_type a, share_type b )
-{
-   if( a <= share_type( 0 ) )
-      return b;
-   if( b <= share_type( 0 ) )
-      return a;
-   const boost::multiprecision::uint256_t sum =
-         boost::multiprecision::uint256_t( uint64_t( a.value ) )
-       + boost::multiprecision::uint256_t( uint64_t( b.value ) );
-   if( sum > boost::multiprecision::uint256_t( uint64_t( GRAPHENE_MAX_SHARE_SUPPLY ) ) )
-      return share_type( GRAPHENE_MAX_SHARE_SUPPLY );
-   return share_type( int64_t( uint64_t( sum ) ) );
-}
 
 /// NC-08: the band partition is a CONSENSUS invariant, not a
 /// construction argument. Every reserve writer must leave
@@ -489,14 +469,6 @@ optional<uint64_t> h2_issue_qualified_depth( const database& d, asset_id_type pa
     const uint64_t cap = std::numeric_limits<uint64_t>::max();
     return optional<uint64_t>( sum > uint256_t( cap ) ? cap : uint64_t( sum ) );
 }
-
-const reserve_object* h2_find_reserve( const database& d, asset_id_type pair )
-{
-   const auto& idx = d.get_index_type<reserve_index>().indices().get<by_reserve_pair>();
-   const auto itr = idx.find( pair );
-   return itr == idx.end() ? nullptr : &*itr;
-}
-
 const offset_pool_object* h2_find_offset_pool( const database& d, asset_id_type pair )
 {
    const auto& idx = d.get_index_type<offset_pool_index>().indices().get<by_offset_pair>();
@@ -839,52 +811,6 @@ uint32_t h2_issue_coverage_bps( share_type value_face, share_type supply_face )
       return saturate;
    return uint32_t( fc::uint128_lo64( q ) );
 }
-
-share_type h2_issue_pilot_cap_face( uint8_t precision )
-{
-   uint256_t unit( 1 );
-   for( uint8_t i = 0; i < precision; ++i )
-      unit *= 10;
-   const uint256_t cap =
-         uint256_t( GRAPHENE_H2_ISSUE_PILOT_MAX_STABLE_FACE_USD ) * unit;
-   if( cap > uint256_t( uint64_t( GRAPHENE_MAX_SHARE_SUPPLY ) ) )
-      return share_type( GRAPHENE_MAX_SHARE_SUPPLY );
-   return share_type( int64_t( uint64_t( cap ) ) );
-}
-
-share_type h2_issue_pending_restore_face( const database& d,
-                                          const reserve_object& reserve,
-                                          const time_point_sec& now )
-{
-   // PC-01 projection half. Same unvested predicate the revert loop applies,
-   // evaluated at the SAME `now` a halt would read (head_block_time): an
-   // entry that still stands here can only be closer to maturity by the time
-   // a halt runs, so this sum can over-count what will actually be restored,
-   // never under-count it. Bounded by GRAPHENE_H2_ISSUE_PENDING_VEST_CAP.
-   share_type face( 0 );
-   for( const h2_pending_vesting& p : reserve.pending_vestings )
-   {
-      const vesting_balance_object* vb = d.find( p.owner_vesting );
-      if( vb == nullptr || !vb->policy.is_type<linear_vesting_policy>() )
-         continue; // stood: matured/missing/non-linear, never rebooked
-      const linear_vesting_policy& lin = vb->policy.get<linear_vesting_policy>();
-      if( now < lin.begin_timestamp + lin.vesting_duration_seconds )
-         face = h2_issue_sat_add( face, p.face_burned );
-   }
-   return face;
-}
-
-share_type h2_issue_queued_restore_face( const reserve_object& reserve )
-{
-   // PC-01 projection half for the terminal refund: every queue entry
-   // refunds unconditionally on wind-down, so the whole queue is restore
-   // face. Bounded by GRAPHENE_H2_ISSUE_EXIT_QUEUE_MAX_COUNT.
-   share_type face( 0 );
-   for( const h2_exit_request& q : reserve.exit_queue )
-      face = h2_issue_sat_add( face, q.face );
-   return face;
-}
-
 // Spec: docs/superpowers/specs/2026-09-29-bsip1-hybrid-economics.md §4
 // Defends against: unbacked mint (rmin gate, per-block door cap, 24h vesting
 // escrow, FXR junior leg, no reflexive mint).

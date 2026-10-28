@@ -26,6 +26,10 @@
 #include <graphene/chain/oracle_object.hpp>
 #include <graphene/chain/types.hpp>
 #include <graphene/protocol/h2_economics.hpp>
+#include <graphene/protocol/seasoning_ops.hpp>
+#include <graphene/chain/issuance_object.hpp>
+#include <graphene/chain/vault_object.hpp>
+#include <graphene/chain/seasoning_object.hpp>
 #include <graphene/db/generic_index.hpp>
 
 #include <boost/multi_index/composite_key.hpp>
@@ -130,4 +134,29 @@ namespace graphene { namespace chain {
    bool h2_oracle_has_bonded_live_set( const database& d, const oracle_object& oracle,
                                        time_point_sec now );
    bool h2_oracle_has_any_bond( const database& d, const oracle_object& oracle );
+
+   /// Reference-asset mapping helpers (shared substrate, extracted from
+   /// reference_asset_object.cpp during XM-03 track-f H2 leak removal).
+   optional<reference_mapping> get_effective_reference_mapping( const database& d, asset_id_type asset );
+   bool is_price_oracle_binding_expired( const optional<price_oracle>& binding,
+                                         uint32_t head_block_num );
+   bool is_smartcoin_binding_valid( const oracle_object& o, uint16_t series_idx,
+                                    const reference_mapping& debt_mapping,
+                                    const reference_mapping& backing_mapping );
+   bool is_futures_binding_valid( const oracle_object& o, uint16_t series_idx,
+                                  reference_asset_id_type underlying,
+                                  const reference_mapping& collateral_mapping );
+   const seasoning_record_object* h2_find_seasoning( const database& d, asset_id_type pair );
+   bool h2_seasoning_complete( const database& d, asset_id_type pair );
+
+   /// Reserve / pilot-cap helpers extracted from issuance.cpp (XM-03 Phase A:
+   /// F's asset_evaluator reads pilot cap + pending restore face through these,
+   /// so they must live in track-neutral substrate, not H2-only issuance.cpp).
+   const reserve_object* h2_find_reserve( const database& d, asset_id_type pair );
+   share_type h2_issue_sat_add( share_type a, share_type b );
+   share_type h2_issue_pilot_cap_face( uint8_t precision );
+   share_type h2_issue_pending_restore_face( const database& d,
+                                             const reserve_object& reserve,
+                                             const time_point_sec& now );
+   share_type h2_issue_queued_restore_face( const reserve_object& reserve );
 } }

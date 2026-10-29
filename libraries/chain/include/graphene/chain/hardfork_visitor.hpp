@@ -151,23 +151,13 @@ struct hardfork_visitor {
    visit() { return HARDFORK_ORACLE_PASSED(now); }
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<h2_primitives_ops, Op>(), bool>
-   visit() { return HARDFORK_H2_BONDS_PASSED(now)
-                    && h2_legs_ordered( HARDFORK_H2_BONDS_TIME,
-                                        HARDFORK_H2_GATEWAY_TIME,
-                                        HARDFORK_H2_PRICE_TIME ); }
+   visit() { return false; } // F track does not run H2 primitives ops (XM-03 removed H2 from F)
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<h2_gateway_ops, Op>(), bool>
-   visit() { return HARDFORK_H2_GATEWAY_PASSED(now)
-                    && HARDFORK_H2_BONDS_PASSED(now)
-                    && h2_legs_ordered( HARDFORK_H2_BONDS_TIME,
-                                        HARDFORK_H2_GATEWAY_TIME,
-                                        HARDFORK_H2_PRICE_TIME ); }
+   visit() { return false; } // F track does not run H2 gateway ops (XM-03 removed H2 from F)
     template<typename Op>
     std::enable_if_t<fc::typelist::contains<h2_price_ops, Op>(), bool>
-    visit() { return HARDFORK_H2_PRICE_PASSED(now)
-                     && h2_legs_ordered( HARDFORK_H2_BONDS_TIME,
-                                         HARDFORK_H2_GATEWAY_TIME,
-                                         HARDFORK_H2_PRICE_TIME ); }
+    visit() { return false; } // F track does not run H2 price ops (XM-03 removed H2 from F)
     template<typename Op>
     std::enable_if_t<fc::typelist::contains<reserved_g_ops, Op>(), bool>
     visit() { return false; }

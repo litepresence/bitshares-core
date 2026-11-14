@@ -76,6 +76,8 @@ namespace graphene { namespace protocol {
       std::string     foreign_asset_id;  ///< Empty = native asset; contract address for subtokens
       uint8_t         foreign_asset_code; ///< F1 foreign asset index (0 = native)
       oracle_id_type  oracle_id;         ///< Bound F1 foreign-tx oracle
+      bool            spv_capable = false;  ///< Gateway accepts SPV proofs for fulfillment
+      std::string     checkpoint;           ///< Foreign chain header checkpoint (SPV chains only)
       extensions_type extensions;         ///< Appended-last rule
 
       account_id_type fee_payer()const { return committee_member; }
@@ -209,6 +211,42 @@ namespace graphene { namespace protocol {
       share_type      calculate_fee( const fee_params_t& k )const;
    };
 
+   /**
+    * @brief Fulfills a matched ACCS offer via SPV proof (UTXO chains only).
+    * @ingroup operations
+    *
+    * Base asset released to Bob, griefing bond returned to Bob. Requires a
+    * valid SPV proof that the foreign-chain lock transaction is buried deep
+    * enough on the claimed chain. The seller submits the proof client-side;
+    * BitShares verifies it in consensus with no attestor involvement.
+    * Spec: docs/superpowers/specs/2026-11-13-bsip9-spv-accs.md §5
+    */
+   struct accs_fulfill_spv_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 5 * GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset            fee;
+      account_id_type  seller;           ///< Alice; pays fee, must equal offer.seller
+      accs_offer_id_type  offer_id;        ///< The matched offer
+      /// Raw foreign-chain transaction bytes (the lock transaction).
+      std::vector<uint8_t>   raw_transaction;
+      /// Block header of the block containing the transaction.
+      std::vector<uint8_t>   tx_block_header;
+      /// Merkle path siblings from the transaction leaf to the block root.
+      std::vector<fc::sha256> merkle_path;
+      /// Position bits: 1 if current node is left child at each level, 0 otherwise.
+      std::vector<uint8_t>   left_bits;
+      /// Block headers from tx block's parent up to the checkpoint anchor.
+      std::vector<std::vector<uint8_t>> header_chain;
+      /// Foreign chain identifier (foreign_chain_id value).
+      uint8_t                chain_id = 0;
+      extensions_type        extensions;       ///< Appended-last rule
+
+      account_id_type fee_payer()const { return seller; }
+      void            validate()const;
+      share_type      calculate_fee( const fee_params_t& k )const;
+   };
+
  } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::accs_declare_gateway_operation::fee_params_t, (fee) )
@@ -220,7 +258,8 @@ FC_REFLECT( graphene::protocol::accs_fulfill_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::accs_claim_griefing_operation::fee_params_t, (fee) )
 
 FC_REFLECT( graphene::protocol::accs_declare_gateway_operation,
-            (fee)(committee_member)(chain_id)(foreign_asset_id)(foreign_asset_code)(oracle_id)(extensions) )
+            (fee)(committee_member)(chain_id)(foreign_asset_id)(foreign_asset_code)(oracle_id)
+            (spv_capable)(checkpoint)(extensions) )
 FC_REFLECT( graphene::protocol::accs_deactivate_gateway_operation,
             (fee)(committee_member)(chain_id)(foreign_asset_id)(extensions) )
 FC_REFLECT( graphene::protocol::accs_create_offer_operation,
@@ -234,6 +273,10 @@ FC_REFLECT( graphene::protocol::accs_fulfill_operation,
             (fee)(publisher)(offer_id)(foreign_tx_hash)(amount)(extensions) )
 FC_REFLECT( graphene::protocol::accs_claim_griefing_operation,
             (fee)(claimer)(offer_id)(extensions) )
+FC_REFLECT( graphene::protocol::accs_fulfill_spv_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::accs_fulfill_spv_operation,
+            (fee)(seller)(offer_id)(raw_transaction)(tx_block_header)
+            (merkle_path)(left_bits)(header_chain)(chain_id)(extensions) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_declare_gateway_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_deactivate_gateway_operation::fee_params_t )
@@ -242,6 +285,7 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_cancel_offer_o
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_match_offer_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_claim_griefing_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_spv_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_declare_gateway_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_deactivate_gateway_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_create_offer_operation )
@@ -249,3 +293,4 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_cancel_offer_o
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_match_offer_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_claim_griefing_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_spv_operation )

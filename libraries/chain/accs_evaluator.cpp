@@ -24,9 +24,16 @@
 #include <graphene/chain/accs_evaluator.hpp>
 #include <graphene/chain/accs_object.hpp>
 #include <graphene/chain/f_activation.hpp>
+#include <graphene/chain/spv/spv_chain.hpp>
+#include <graphene/chain/spv/bitcoin_spv.hpp>
+#include <graphene/chain/spv/litecoin_spv.hpp>
+#include <graphene/chain/spv/dash_spv.hpp>
+#include <graphene/chain/spv/dogecoin_spv.hpp>
+#include <graphene/chain/spv/bitcoincash_spv.hpp>
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
@@ -130,6 +137,8 @@ object_id_type accs_declare_gateway_evaluator::do_apply( const accs_declare_gate
       d.modify( *gw_itr, [&op, &head_block, &consumed_count]( accs_gateway_object& g ) {
          g.foreign_asset_code = op.foreign_asset_code;
          g.oracle_id = op.oracle_id;
+         g.spv_capable = op.spv_capable;
+         g.checkpoint = op.checkpoint;
          g.declared_by = op.committee_member;
          g.declared_at = head_block;
          switch( op.chain_id )
@@ -137,6 +146,9 @@ object_id_type accs_declare_gateway_evaluator::do_apply( const accs_declare_gate
             case 0: g.min_confirmations = 6; break;   // BTC
             case 1: g.min_confirmations = 12; break;  // ETH
             case 2: g.min_confirmations = 32; break;  // SOL
+            case 3: g.min_confirmations = 12; break;  // DASH
+            case 4: g.min_confirmations = 24; break;  // DOGE
+            case 5: g.min_confirmations = 6; break;   // BCH
             default: g.min_confirmations = 6; break;
          }
          g.active = true;
@@ -151,6 +163,8 @@ object_id_type accs_declare_gateway_evaluator::do_apply( const accs_declare_gate
       g.foreign_asset_id = op.foreign_asset_id;
       g.foreign_asset_code = op.foreign_asset_code;
       g.oracle_id = op.oracle_id;
+      g.spv_capable = op.spv_capable;
+      g.checkpoint = op.checkpoint;
       g.consumed_tx_count = consumed_count;
       g.declared_by = op.committee_member;
       g.declared_at = head_block;
@@ -159,6 +173,9 @@ object_id_type accs_declare_gateway_evaluator::do_apply( const accs_declare_gate
          case 0: g.min_confirmations = 6; break;   // BTC
          case 1: g.min_confirmations = 12; break;  // ETH
          case 2: g.min_confirmations = 32; break;  // SOL
+         case 3: g.min_confirmations = 12; break;  // DASH
+         case 4: g.min_confirmations = 24; break;  // DOGE
+         case 5: g.min_confirmations = 6; break;   // BCH
          default: g.min_confirmations = 6; break;
       }
       g.active = true;
@@ -600,6 +617,130 @@ void_result accs_fulfill_evaluator::do_apply( const accs_fulfill_operation& op )
    {
       d.modify( *ob, [&offer]( accs_orderbook_object& o ) {
          auto it = std::find( o.matched_offers.begin(), o.matched_offers.end(), protocol::accs_offer_id_type( offer->id ) );
+         if( it != o.matched_offers.end() ) o.matched_offers.erase( it );
+      } );
+   }
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+// SPV fulfillment evaluator: verifies a self-contained SPV proof in consensus
+// with no attestor involvement. The seller submits headers, merkle path, and
+// the raw transaction; BitShares verifies proof-of-work, header chain linkage,
+// merkle inclusion, and confirmation depth against the gateway's checkpoint.
+// Spec: docs/superpowers/specs/2026-11-13-bsip9-spv-accs.md §5
+void_result accs_fulfill_spv_evaluator::do_evaluate( const accs_fulfill_spv_operation& op )
+{ try {
+   const database& d = db();
+   f_require_accs_leg( d.head_block_time() );
+   FC_ASSERT( nullptr != d.find( op.seller ), "Seller account does not exist" );
+   const accs_offer_object* offer = d.find( op.offer_id );
+   FC_ASSERT( nullptr != offer, "Offer does not exist" );
+   FC_ASSERT( offer->state == static_cast<uint8_t>( accs_offer_state::matched ),
+              "Only matched offers can be fulfilled" );
+   FC_ASSERT( d.head_block_num() <= offer->sla_deadline, "SLA deadline exceeded" );
+
+   // The seller must be the offer's seller.
+   FC_ASSERT( offer->seller == op.seller, "Only the seller can fulfill via SPV" );
+
+   // Locate the pair's gateway record. The gateway must be active and SPV-capable.
+   const auto& gw_idx = d.get_index_type<accs_gateway_index>().indices().get<by_chain_asset>();
+   const auto gw_itr = gw_idx.find( boost::make_tuple( offer->chain_id, offer->foreign_asset_id ) );
+   FC_ASSERT( gw_itr != gw_idx.end(), "No gateway record for this offer" );
+   FC_ASSERT( gw_itr->active, "No active gateway for this offer" );
+   FC_ASSERT( gw_itr->spv_capable, "Gateway does not accept SPV proofs" );
+
+   // Select the SPV chain implementation based on chain_id.
+   std::unique_ptr<graphene::chain::spv::spv_chain> chain;
+   switch( op.chain_id )
+   {
+      case 0: chain.reset( new graphene::chain::spv::bitcoin_spv() ); break;
+      case 1: chain.reset( new graphene::chain::spv::litecoin_spv() ); break;
+      case 2: chain.reset( new graphene::chain::spv::dash_spv() ); break;
+      case 3: chain.reset( new graphene::chain::spv::dogecoin_spv() ); break;
+      case 4: chain.reset( new graphene::chain::spv::bitcoincash_spv() ); break;
+      default: FC_ASSERT( false, "Unsupported SPV chain id" );
+   }
+   FC_ASSERT( op.chain_id == offer->chain_id, "SPV chain does not match offer chain" );
+
+   // Decode the checkpoint from the gateway record.
+   fc::sha256 checkpoint;
+   FC_ASSERT( gw_itr->checkpoint.size() == 64, "Gateway checkpoint must be 64 hex chars" );
+   size_t decoded = fc::from_hex( gw_itr->checkpoint,
+                                  reinterpret_cast<char*>( &checkpoint ), 32 );
+   FC_ASSERT( decoded == 32, "Gateway checkpoint is not valid hex" );
+
+   // Verify the SPV proof in consensus.
+   auto result = chain->verify_proof( op.raw_transaction, op.tx_block_header,
+                                       op.merkle_path, op.header_chain, checkpoint );
+   FC_ASSERT( result.valid, "SPV proof verification failed: ${e}", ("e", result.error) );
+
+   // Durable replay protection: the consumed set lives on accs_consumed_tx rows.
+   foreign_tx_id tx_id;
+   FC_ASSERT( op.raw_transaction.size() > 0, "Empty raw transaction" );
+   fc::sha256 tx_hash = fc::sha256::hash(
+      reinterpret_cast<const char*>( op.raw_transaction.data() ),
+      static_cast<uint32_t>( op.raw_transaction.size() ) );
+   std::memcpy( tx_id.hash.data(), tx_hash.data(), 32 );
+
+   const auto& consumed_idx = d.get_index_type<accs_consumed_tx_index>()
+                                 .indices().get<by_chain_asset_tx>();
+   FC_ASSERT( consumed_idx.find( boost::make_tuple( offer->chain_id, offer->foreign_asset_id,
+                                                     tx_id ) ) == consumed_idx.end(),
+              "Foreign transaction has already fulfilled an offer for this pair" );
+
+   FC_ASSERT( gw_itr->consumed_tx_count < GRAPHENE_ACCS_MAX_CONSUMED_TX_PER_PAIR,
+              "Consumed-tx replay set at cap for chain ${c} asset ${a}",
+              ("c", offer->chain_id)("a", offer->foreign_asset_id) );
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result accs_fulfill_spv_evaluator::do_apply( const accs_fulfill_spv_operation& op ) const
+{ try {
+   database& d = db();
+   const accs_offer_object* offer = d.find( op.offer_id );
+   FC_ASSERT( nullptr != offer, "Offer does not exist" );
+
+   // Release base asset to buyer and return the griefing bond to buyer.
+   d.adjust_balance( offer->matched_buyer, asset( offer->base_amount, offer->base_asset ) );
+   d.adjust_balance( offer->matched_buyer, asset( offer->griefing_bond, asset_id_type() ) );
+
+   // Transition to fulfilled
+   d.modify( *offer, [&op]( accs_offer_object& o ) {
+      o.state = static_cast<uint8_t>( accs_offer_state::fulfilled );
+      o.escrow_balance = 0;
+      o.griefing_bond = 0;
+   } );
+
+   // Durable replay guard: create the consumed-tx row.
+   fc::sha256 tx_hash = fc::sha256::hash(
+      reinterpret_cast<const char*>( op.raw_transaction.data() ),
+      static_cast<uint32_t>( op.raw_transaction.size() ) );
+   foreign_tx_id consumed_id;
+   std::memcpy( consumed_id.hash.data(), tx_hash.data(), 32 );
+
+   const auto& gw_idx = d.get_index_type<accs_gateway_index>().indices().get<by_chain_asset>();
+   const auto gw_itr = gw_idx.find( boost::make_tuple( offer->chain_id, offer->foreign_asset_id ) );
+   FC_ASSERT( gw_itr != gw_idx.end(), "No gateway record for this offer" );
+   FC_ASSERT( gw_itr->consumed_tx_count < GRAPHENE_ACCS_MAX_CONSUMED_TX_PER_PAIR,
+              "Consumed-tx replay set at cap for this pair" );
+
+   d.create<accs_consumed_tx_object>( [&]( accs_consumed_tx_object& c ) {
+      c.chain_id = offer->chain_id;
+      c.foreign_asset_id = offer->foreign_asset_id;
+      c.tx = consumed_id;
+      c.consumed_block = d.head_block_num();
+   } );
+   d.modify( *gw_itr, []( accs_gateway_object& g ) { ++g.consumed_tx_count; } );
+
+   // Remove from orderbook's matched offers
+   const accs_orderbook_object* ob = d.find( protocol::accs_orderbook_id_type( offer->orderbook ) );
+   if( ob )
+   {
+      d.modify( *ob, [&offer]( accs_orderbook_object& o ) {
+         auto it = std::find( o.matched_offers.begin(), o.matched_offers.end(),
+                              protocol::accs_offer_id_type( offer->id ) );
          if( it != o.matched_offers.end() ) o.matched_offers.erase( it );
       } );
    }

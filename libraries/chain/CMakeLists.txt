@@ -54,6 +54,13 @@ add_library( graphene_chain
              oracle_substrate.cpp
              h2_economics.cpp
              accs_object.cpp
+             spv/spv_chain.cpp
+             spv/spv_proof.cpp
+             spv/bitcoin_spv.cpp
+             spv/litecoin_spv.cpp
+             spv/dash_spv.cpp
+             spv/dogecoin_spv.cpp
+             spv/bitcoincash_spv.cpp
              balance_evaluator.cpp
              account_evaluator.cpp
              assert_evaluator.cpp

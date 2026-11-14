@@ -176,6 +176,7 @@ void database::initialize_evaluators()
    register_evaluator<accs_cancel_offer_evaluator>();
    register_evaluator<accs_match_offer_evaluator>();
    register_evaluator<accs_fulfill_evaluator>();
+   register_evaluator<accs_fulfill_spv_evaluator>();
    register_evaluator<accs_claim_griefing_evaluator>();
    register_evaluator<oracle_fallback_set_evaluator>();
    register_evaluator<oracle_unfreeze_evaluator>();

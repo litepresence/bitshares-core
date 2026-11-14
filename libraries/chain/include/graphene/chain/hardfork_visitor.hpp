@@ -111,6 +111,7 @@ struct hardfork_visitor {
                                               protocol::parity_review_operation,
                                               protocol::stealth_explicit_spend_operation,
                                               protocol::stealth_pool_exchange_operation >;
+    using spv_accs_ops = fc::typelist::list< protocol::accs_fulfill_spv_operation >;
 
    fc::time_point_sec now;
 
@@ -161,6 +162,9 @@ struct hardfork_visitor {
     template<typename Op>
     std::enable_if_t<fc::typelist::contains<reserved_g_ops, Op>(), bool>
     visit() { return false; }
+    template<typename Op>
+    std::enable_if_t<fc::typelist::contains<spv_accs_ops, Op>(), bool>
+    visit() { return HARDFORK_SPV_ACCS_PASSED(now); }
    /// @}
 
    /// typelist::runtime::dispatch adaptor

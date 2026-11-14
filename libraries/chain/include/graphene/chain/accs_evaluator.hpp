@@ -87,6 +87,15 @@ namespace graphene { namespace chain {
          void_result do_apply( const accs_fulfill_operation& op ) const;
    };
 
+   class accs_fulfill_spv_evaluator : public evaluator<accs_fulfill_spv_evaluator>
+   {
+      public:
+         using operation_type = accs_fulfill_spv_operation;
+
+         void_result do_evaluate( const accs_fulfill_spv_operation& op );
+         void_result do_apply( const accs_fulfill_spv_operation& op ) const;
+   };
+
    void process_accs_maintenance( database& d );
 
    class accs_claim_griefing_evaluator : public evaluator<accs_claim_griefing_evaluator>

@@ -30,20 +30,23 @@ namespace graphene { namespace protocol {
 
 void accs_validate_foreign_recipient( uint8_t chain_id, const std::string& recipient )
 {
-   // Charset + length bounds per declared chain (0 BTC, 1 ETH, 2 SOL). The
-   // bounds deliberately under-specify (no checksums, no prefix parsing) so
-   // they can never reject an address that the chain's own rules accept.
+   // Charset + length bounds per declared chain. The bounds deliberately
+   // under-specify (no checksums, no prefix parsing) so they can never reject
+   // an address that the chain's own rules accept.
    // Spec: docs/superpowers/specs/2026-10-20-f2-accs-orderbook-settlement.md §3.1
    switch( chain_id )
    {
       case 0: // BTC: bech32 (lowercase) and legacy base58 are alnum only
+      case 3: // DASH: base58 check addresses (alphanumeric)
+      case 4: // DOGE: base58 check addresses (alphanumeric)
+      case 5: // BCH: base58 check or CashAddr (alphanumeric)
       {
          FC_ASSERT( recipient.size() >= 25 && recipient.size() <= 90,
-                    "BTC recipient length out of range" );
+                    "UTXO recipient length out of range" );
          for( const char& c : recipient )
             FC_ASSERT( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'z' )
                        || ( c >= 'A' && c <= 'Z' ),
-                       "BTC recipient has a character outside the alphanumeric set" );
+                       "UTXO recipient has a character outside the alphanumeric set" );
          break;
       }
       case 1: // ETH: 0x plus 40 hex characters (EIP-55 mixed case accepted)
@@ -83,8 +86,16 @@ void accs_validate_foreign_recipient( uint8_t chain_id, const std::string& recip
 void accs_declare_gateway_operation::validate()const
 {
    FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( chain_id <= 2, "Invalid chain id" );
+   FC_ASSERT( chain_id <= 5, "Invalid chain id" );
    FC_ASSERT( foreign_asset_id.size() <= 256, "Foreign asset id too long" );
+   if( spv_capable )
+   {
+      FC_ASSERT( !checkpoint.empty(), "SPV-capable gateway must declare a checkpoint" );
+      FC_ASSERT( checkpoint.size() == 64, "Checkpoint must be 64 hex chars" );
+      for( const char& c : checkpoint )
+         FC_ASSERT( ( c >= '0' && c <= '9' ) || ( c >= 'a' && c <= 'f' ),
+                    "Checkpoint must be canonical lowercase hex" );
+   }
 }
 
 share_type accs_declare_gateway_operation::calculate_fee( const fee_params_t& schedule )const
@@ -170,6 +181,26 @@ share_type accs_claim_griefing_operation::calculate_fee( const fee_params_t& sch
    return share_type( schedule.fee );
 }
 
+void accs_fulfill_spv_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
+   FC_ASSERT( !raw_transaction.empty(), "SPV proof has no raw transaction" );
+   FC_ASSERT( !tx_block_header.empty(), "SPV proof has no tx block header" );
+   FC_ASSERT( tx_block_header.size() >= 80, "Tx block header must be at least 80 bytes" );
+   FC_ASSERT( !header_chain.empty(), "SPV proof has no header chain" );
+   FC_ASSERT( header_chain[0] == tx_block_header,
+              "First header in chain must be the tx block header" );
+   FC_ASSERT( merkle_path.size() == left_bits.size(),
+              "Merkle path and left_bits must have equal length" );
+   FC_ASSERT( chain_id <= 5, "SPV proof chain id out of range" );
+   // The seller must be the offer's seller; checked in the evaluator.
+}
+
+share_type accs_fulfill_spv_operation::calculate_fee( const fee_params_t& schedule )const
+{
+   return share_type( schedule.fee );
+}
+
 } } // graphene::protocol
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_declare_gateway_operation::fee_params_t )
@@ -186,6 +217,8 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_cancel_offer
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_match_offer_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_claim_griefing_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_spv_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::accs_fulfill_spv_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::stealth_transfer_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::freeze_blind_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::turnstile_reproof_operation::fee_params_t )

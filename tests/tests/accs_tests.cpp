@@ -990,7 +990,7 @@ BOOST_AUTO_TEST_CASE( create_offer_recipient_format_enforced )
 BOOST_AUTO_TEST_CASE( declare_gateway_chain_out_of_range_refused )
 {
    build();
-   BOOST_CHECK_THROW( declare_gateway_expect_throw( 3 ), fc::exception );
+   BOOST_CHECK_THROW( declare_gateway_expect_throw( 255 ), fc::exception );
 }
 
 BOOST_AUTO_TEST_CASE( redeclaration_reuses_inactive_record )

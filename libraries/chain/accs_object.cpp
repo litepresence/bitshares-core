@@ -35,8 +35,8 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::accs_offer_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::accs_consumed_tx_object )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::accs_gateway_object, (graphene::db::object),
-                    (chain_id)(foreign_asset_id)(foreign_asset_code)(oracle_id)(declared_by)(declared_at)
-                    (min_confirmations)(active)(consumed_tx_count) )
+                    (chain_id)(foreign_asset_id)(foreign_asset_code)(oracle_id)(spv_capable)(checkpoint)
+                    (declared_by)(declared_at)(min_confirmations)(active)(consumed_tx_count) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::accs_orderbook_object, (graphene::db::object),
                     (base_asset)(chain_id)(foreign_asset_id)(open_offers)
                     (matched_offers)(next_offer_id) )

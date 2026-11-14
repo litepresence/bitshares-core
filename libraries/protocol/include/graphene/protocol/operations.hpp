@@ -179,7 +179,8 @@ namespace graphene { namespace protocol {
              /* 114 */ accs_cancel_offer_operation,
              /* 115 */ accs_match_offer_operation,
              /* 116 */ accs_fulfill_operation,
-             /* 117 */ accs_claim_griefing_operation
+             /* 117 */ accs_claim_griefing_operation,
+             /* 118 */ accs_fulfill_spv_operation
             >;
 
    /**

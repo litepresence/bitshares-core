@@ -1,0 +1,8 @@
+// SPV-enabled ACCS fulfillment (BSIP-9).
+// Allows SPV proofs to fulfill ACCS offers on UTXO chains without an attestor.
+// Activates strictly after the F_ACCS gate. Placeholder date; the committee
+// sets the real schedule.
+#ifndef HARDFORK_SPV_ACCS_TIME
+#define HARDFORK_SPV_ACCS_TIME (fc::time_point_sec( 1893456000 )) // 2030-01-01T00:00:00Z
+#define HARDFORK_SPV_ACCS_PASSED(now) (now >= HARDFORK_SPV_ACCS_TIME)
+#endif

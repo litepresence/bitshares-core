@@ -53,6 +53,8 @@ class accs_gateway_object : public abstract_object<accs_gateway_object, protocol
       std::string foreign_asset_id;      ///< Empty = native asset
       uint8_t     foreign_asset_code = 0; ///< F1 foreign asset index (0 = native)
       oracle_id_type oracle_id;          ///< Bound F1 foreign-tx oracle
+      bool             spv_capable = false;///< Gateway accepts SPV proofs for fulfillment
+      std::string      checkpoint;         ///< Foreign chain header checkpoint (SPV chains only)
       /// Acceleration counter for the pair's durable replay set, re-synced
       /// from the accs_consumed_tx rows at every (re)declaration and
       /// incremented by the fulfill path. Not the guard itself: the guard is

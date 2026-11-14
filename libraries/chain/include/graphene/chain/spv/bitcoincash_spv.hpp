@@ -44,11 +44,13 @@ class bitcoincash_spv : public spv_chain
 
    bool verify_merkle_path( const fc::sha256& tx_hash,
                             const std::vector<fc::sha256>& merkle_path,
+                            const std::vector<uint8_t>& left_bits,
                             const fc::sha256& merkle_root ) const override;
 
    spv_verification_result verify_proof( const std::vector<uint8_t>& raw_transaction,
                                          const std::vector<uint8_t>& tx_block_header,
                                          const std::vector<fc::sha256>& merkle_path,
+                                         const std::vector<uint8_t>& left_bits,
                                          const std::vector<std::vector<uint8_t>>& header_chain,
                                          const fc::sha256& checkpoint ) const override;
 

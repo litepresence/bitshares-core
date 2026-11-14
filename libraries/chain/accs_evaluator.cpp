@@ -653,16 +653,18 @@ void_result accs_fulfill_spv_evaluator::do_evaluate( const accs_fulfill_spv_oper
    FC_ASSERT( gw_itr->spv_capable, "Gateway does not accept SPV proofs" );
 
    // Select the SPV chain implementation based on chain_id.
+   // Only SHA-256d chains have PoW verifiable in consensus (Bitcoin, Bitcoin
+   // Cash). Litecoin (scrypt), Dash (X11), and Dogecoin (scrypt) SPV
+   // implementations exist structurally but their native PoW algorithms are
+   // not yet verified in consensus, so they are rejected here until real
+   // scrypt/X11 verification is implemented (audit finding SPV-03).
    // Chain ids match protocol::foreign_chain_id (oracle.hpp:201-209):
-   // 0=bitcoin, 3=dash, 4=dogecoin, 5=bitcoincash, 6=litecoin.
+   // 0=bitcoin, 5=bitcoincash.
    std::unique_ptr<graphene::chain::spv::spv_chain> chain;
    switch( op.chain_id )
    {
       case 0: chain.reset( new graphene::chain::spv::bitcoin_spv() ); break;
-      case 3: chain.reset( new graphene::chain::spv::dash_spv() ); break;
-      case 4: chain.reset( new graphene::chain::spv::dogecoin_spv() ); break;
       case 5: chain.reset( new graphene::chain::spv::bitcoincash_spv() ); break;
-      case 6: chain.reset( new graphene::chain::spv::litecoin_spv() ); break;
       default: FC_ASSERT( false, "Unsupported SPV chain id" );
    }
    FC_ASSERT( op.chain_id == offer->chain_id, "SPV chain does not match offer chain" );
@@ -676,7 +678,7 @@ void_result accs_fulfill_spv_evaluator::do_evaluate( const accs_fulfill_spv_oper
 
    // Verify the SPV proof in consensus.
    auto result = chain->verify_proof( op.raw_transaction, op.tx_block_header,
-                                       op.merkle_path, op.header_chain, checkpoint );
+                                       op.merkle_path, op.left_bits, op.header_chain, checkpoint );
    FC_ASSERT( result.valid, "SPV proof verification failed: ${e}", ("e", result.error) );
 
    // Durable replay protection: the consumed set lives on accs_consumed_tx rows.
@@ -706,9 +708,9 @@ void_result accs_fulfill_spv_evaluator::do_apply( const accs_fulfill_spv_operati
    const accs_offer_object* offer = d.find( op.offer_id );
    FC_ASSERT( nullptr != offer, "Offer does not exist" );
 
-   // Release base asset to buyer and return the griefing bond to buyer.
+   // Release base asset to buyer and return the griefing bond to seller.
    d.adjust_balance( offer->matched_buyer, asset( offer->base_amount, offer->base_asset ) );
-   d.adjust_balance( offer->matched_buyer, asset( offer->griefing_bond, asset_id_type() ) );
+   d.adjust_balance( offer->seller, asset( offer->griefing_bond, asset_id_type() ) );
 
    // Transition to fulfilled
    d.modify( *offer, [&op]( accs_offer_object& o ) {

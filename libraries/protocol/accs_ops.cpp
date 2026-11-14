@@ -122,7 +122,7 @@ void accs_create_offer_operation::validate()const
    FC_ASSERT( foreign_amount > 0, "Foreign amount must be positive" );
    FC_ASSERT( !foreign_recipient.empty(), "Foreign recipient must not be empty" );
    FC_ASSERT( foreign_recipient.size() <= 256, "Foreign recipient too long" );
-   FC_ASSERT( chain_id <= 6, "Invalid chain id" );
+   FC_ASSERT( chain_id == 0 || chain_id == 5, "Invalid chain id for SPV fulfill" );
    FC_ASSERT( foreign_asset_id.size() <= 256, "Foreign asset id too long" );
    accs_validate_foreign_recipient( chain_id, foreign_recipient );
 }
@@ -186,14 +186,22 @@ void accs_fulfill_spv_operation::validate()const
 {
    FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
    FC_ASSERT( !raw_transaction.empty(), "SPV proof has no raw transaction" );
+   FC_ASSERT( raw_transaction.size() <= 100000, "Raw transaction too large" );
    FC_ASSERT( !tx_block_header.empty(), "SPV proof has no tx block header" );
    FC_ASSERT( tx_block_header.size() >= 80, "Tx block header must be at least 80 bytes" );
+   FC_ASSERT( tx_block_header.size() == 80, "Tx block header must be exactly 80 bytes" );
    FC_ASSERT( !header_chain.empty(), "SPV proof has no header chain" );
+   FC_ASSERT( header_chain.size() <= 100, "Header chain too long" );
    FC_ASSERT( header_chain[0] == tx_block_header,
               "First header in chain must be the tx block header" );
    FC_ASSERT( merkle_path.size() == left_bits.size(),
               "Merkle path and left_bits must have equal length" );
-   FC_ASSERT( chain_id <= 5, "SPV proof chain id out of range" );
+   FC_ASSERT( merkle_path.size() <= 128, "Merkle path too long" );
+   FC_ASSERT( left_bits.size() <= 128, "Left bits too long" );
+   // Only SHA-256d chains (Bitcoin=0, Bitcoin Cash=5) have PoW verifiable
+   // in consensus. scrypt (Litecoin/Dogecoin) and X11 (Dash) are not yet
+   // implemented and are rejected here (audit finding SPV-03).
+   FC_ASSERT( chain_id == 0 || chain_id == 5, "Invalid chain id for SPV fulfill" );
    // The seller must be the offer's seller; checked in the evaluator.
 }
 

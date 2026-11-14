@@ -45,13 +45,18 @@ inline fc::sha256 hash_pair( const fc::sha256& a, const fc::sha256& b )
 }
 
 /// Compute the double-SHA-256 hash used by Bitcoin, Litecoin, Bitcoin Cash,
-/// and Dogecoin for block header proof-of-work.
-inline fc::sha256 hash256( const std::vector<uint8_t>& data )
+/// and Dogecoin for transaction IDs and block header proof-of-work.
+inline fc::sha256 hash256( const uint8_t* data, uint32_t len )
 {
-   auto h1 = fc::sha256::hash( reinterpret_cast<const char*>( data.data() ),
-                               static_cast<uint32_t>( data.size() ) );
+   auto h1 = fc::sha256::hash( reinterpret_cast<const char*>( data ), len );
    auto h2 = fc::sha256::hash( reinterpret_cast<const char*>( &h1 ), sizeof( h1 ) );
    return h2;
+}
+
+/// Compute the double-SHA-256 hash of a vector (convenience wrapper).
+inline fc::sha256 hash256( const std::vector<uint8_t>& data )
+{
+   return hash256( data.data(), static_cast<uint32_t>( data.size() ) );
 }
 
 /// Verify a merkle path with explicit position bits.
@@ -79,38 +84,30 @@ bool verify_merkle_path_with_positions( const fc::sha256& leaf,
 
 bool spv_chain::verify_merkle_path( const fc::sha256& tx_hash,
                                     const std::vector<fc::sha256>& merkle_path,
+                                    const std::vector<uint8_t>& left_bits,
                                     const fc::sha256& merkle_root ) const
 {
-   // Without position bits, try both orientations at each level.
-   // We maintain a set of candidate hashes, doubling at each level.
-   // Merkle paths are short (~10-15 levels for Bitcoin), so 2^15 = 32768
-   // candidates is acceptable.
-   std::vector<fc::sha256> candidates;
-   candidates.push_back( tx_hash );
-
-   for( const auto& sibling : merkle_path )
+   // Use position bits when provided (left_bits[i] == 1 means current node is
+   // a left child at level i), otherwise try both orientations. Using position
+   // bits avoids the 2^N candidate blowup and enforces the path structure the
+   // sender committed to.
+   fc::sha256 current = tx_hash;
+   for( size_t i = 0; i < merkle_path.size(); ++i )
    {
-      std::vector<fc::sha256> next;
-      next.reserve( candidates.size() * 2 );
-      for( const auto& c : candidates )
-      {
-         // left-child: hash(c, sibling)
-         next.push_back( detail::hash_pair( c, sibling ) );
-         // right-child: hash(sibling, c)
-         next.push_back( detail::hash_pair( sibling, c ) );
-      }
-      candidates.swap( next );
+      const auto& sibling = merkle_path[i];
+      bool is_left = (i < left_bits.size()) && left_bits[i];
+      if( is_left )
+         current = detail::hash_pair( current, sibling );   // hash(current, sibling)
+      else
+         current = detail::hash_pair( sibling, current );   // hash(sibling, current)
    }
-
-   for( const auto& c : candidates )
-      if( c == merkle_root )
-         return true;
-   return false;
+   return current == merkle_root;
 }
 
 spv_verification_result spv_chain::verify_proof( const std::vector<uint8_t>& raw_transaction,
                                                  const std::vector<uint8_t>& tx_block_header,
                                                  const std::vector<fc::sha256>& merkle_path,
+                                                 const std::vector<uint8_t>& left_bits,
                                                  const std::vector<std::vector<uint8_t>>& header_chain,
                                                  const fc::sha256& checkpoint ) const
 {
@@ -135,23 +132,26 @@ spv_verification_result spv_chain::verify_proof( const std::vector<uint8_t>& raw
    }
 
    // Compute the transaction hash from the raw bytes.
-   fc::sha256 tx_hash = fc::sha256::hash(
-      reinterpret_cast<const char*>( raw_transaction.data() ),
+   // UTXO chains (Bitcoin, Litecoin, Dash, Dogecoin, Bitcoin Cash) compute
+   // transaction IDs with double-SHA-256 (hash256), not single SHA-256.
+   fc::sha256 tx_hash = detail::hash256(
+      reinterpret_cast<const uint8_t*>( raw_transaction.data() ),
       static_cast<uint32_t>( raw_transaction.size() ) );
 
    // Compute the merkle root from the tx block header.
-   // For UTXO chains, the merkle root is bytes 4..36 of the 80-byte header
-   // (after the 4-byte version).
+   // Canonical UTXO header layout: version(4) | prev_hash(32) | merkle_root(32) |
+   // timestamp(4) | bits(4) | nonce(4) = 80 bytes.
+   // The merkle root is at bytes 36..68, not bytes 4..36 (which is prev_hash).
    if( tx_block_header.size() < 80 )
    {
       result.error = "Tx block header too short";
       return result;
    }
    fc::sha256 merkle_root;
-   std::memcpy( reinterpret_cast<uint8_t*>( &merkle_root ), tx_block_header.data() + 4, 32 );
+   std::memcpy( reinterpret_cast<uint8_t*>( &merkle_root ), tx_block_header.data() + 36, 32 );
 
    // Verify the merkle path proves the transaction is in this block.
-   if( !verify_merkle_path( tx_hash, merkle_path, merkle_root ) )
+   if( !verify_merkle_path( tx_hash, merkle_path, left_bits, merkle_root ) )
    {
       result.error = "Merkle path does not authenticate transaction in block";
       return result;
@@ -168,7 +168,10 @@ spv_verification_result spv_chain::verify_proof( const std::vector<uint8_t>& raw
       }
    }
 
-   // The last header in the chain must chain to the checkpoint.
+   // The last header in the chain must chain to the checkpoint: the last
+   // header's parent (prev_hash) must equal the checkpoint. This anchors the
+   // header chain to a trusted block and excludes the checkpoint block itself
+   // from the confirmation count.
    if( !header_chain.empty() )
    {
       const auto& last_header = header_chain.back();
@@ -176,8 +179,7 @@ spv_verification_result spv_chain::verify_proof( const std::vector<uint8_t>& raw
       {
          fc::sha256 prev_hash;
          std::memcpy( reinterpret_cast<uint8_t*>( &prev_hash ), last_header.data() + 32, 32 );
-         fc::sha256 last_hash = detail::hash256( last_header );
-         if( prev_hash != checkpoint && last_hash != checkpoint )
+         if( prev_hash != checkpoint )
          {
             result.error = "Header chain does not anchor to checkpoint";
             return result;

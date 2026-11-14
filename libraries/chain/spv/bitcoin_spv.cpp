@@ -125,7 +125,9 @@ bool bitcoin_spv::verify_header( const std::vector<uint8_t>& header,
       --target_msb;
 
    // Compare hash against target: hash must be <= target.
-   for( int i = 31; i >= 0; --i )
+   // Both hash_bytes and target_bytes are big-endian 256-bit integers,
+   // so compare from most significant byte (index 0) downward.
+   for( int i = 0; i < 32; ++i )
    {
       if( hash_bytes[i] < target_bytes[i] )
          return true;   // hash is below target: valid PoW
@@ -137,21 +139,22 @@ bool bitcoin_spv::verify_header( const std::vector<uint8_t>& header,
 
 bool bitcoin_spv::verify_merkle_path( const fc::sha256& tx_hash,
                                       const std::vector<fc::sha256>& merkle_path,
+                                      const std::vector<uint8_t>& left_bits,
                                       const fc::sha256& merkle_root ) const
 {
-   // Use the shared implementation from the base class.
-   return spv_chain::verify_merkle_path( tx_hash, merkle_path, merkle_root );
+   return spv_chain::verify_merkle_path( tx_hash, merkle_path, left_bits, merkle_root );
 }
 
 spv_verification_result bitcoin_spv::verify_proof( const std::vector<uint8_t>& raw_transaction,
                                                    const std::vector<uint8_t>& tx_block_header,
                                                    const std::vector<fc::sha256>& merkle_path,
+                                                   const std::vector<uint8_t>& left_bits,
                                                    const std::vector<std::vector<uint8_t>>& header_chain,
                                                    const fc::sha256& checkpoint ) const
 {
    // Delegate to the shared implementation, then add Bitcoin-specific checks.
    auto result = spv_chain::verify_proof( raw_transaction, tx_block_header, merkle_path,
-                                          header_chain, checkpoint );
+                                          left_bits, header_chain, checkpoint );
    if( result.valid )
    {
       // Additional Bitcoin-specific validation could go here (e.g.,

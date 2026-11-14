@@ -96,17 +96,22 @@ class spv_chain
                                const std::vector<uint8_t>& parent_header ) const = 0;
 
    /// Verify a merkle path proves that the given transaction hash is included
-   /// in the given merkle root. Returns false if the path does not authenticate.
+   /// in the given merkle root. left_bits are position bits (1 if current node
+   /// is left child at that level). Returns false if the path does not
+   /// authenticate.
    virtual bool verify_merkle_path( const fc::sha256& tx_hash,
                                     const std::vector<fc::sha256>& merkle_path,
+                                    const std::vector<uint8_t>& left_bits,
                                     const fc::sha256& merkle_root ) const = 0;
 
    /// Verify a complete SPV proof: header chain from tx block to checkpoint,
    /// merkle inclusion, proof-of-work, and confirmation depth. Returns the
-   /// verification result.
+   /// verification result. left_bits are position bits for the merkle path
+   /// (1 if current node is left child at that level).
    virtual spv_verification_result verify_proof( const std::vector<uint8_t>& raw_transaction,
                                                  const std::vector<uint8_t>& tx_block_header,
                                                  const std::vector<fc::sha256>& merkle_path,
+                                                 const std::vector<uint8_t>& left_bits,
                                                  const std::vector<std::vector<uint8_t>>& header_chain,
                                                  const fc::sha256& checkpoint ) const = 0;
 

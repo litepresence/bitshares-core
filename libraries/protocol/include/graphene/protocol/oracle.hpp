@@ -687,7 +687,7 @@ FC_REFLECT_ENUM( graphene::protocol::oracle_aggregation_method,
 FC_REFLECT_ENUM( graphene::protocol::oracle_series_kind,
                  (mid)(last)(bid)(ask)(foreign_tx) )
 FC_REFLECT_ENUM( graphene::protocol::foreign_chain_id,
-                  (bitcoin)(ethereum)(solana) )
+                 (bitcoin)(ethereum)(solana)(dash)(dogecoin)(bitcoincash)(litecoin) )
 FC_REFLECT_ENUM( graphene::protocol::foreign_tx_kind,
                   (lock)(unlock)(refund) )
 FC_REFLECT_ENUM( graphene::protocol::oracle_series_rounding,

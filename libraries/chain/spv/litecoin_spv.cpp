@@ -53,8 +53,15 @@ chain_parameters litecoin_spv::parameters() const
 namespace {
 uint64_t decode_target( uint32_t bits )
 {
+   // Compact representation: first byte is exponent, next 3 bytes are mantissa.
+   // target = mantissa * 2^(8*(exponent-3)).
+   // Guard: exponent > 10 means shift >= 56 bits leaving <8 bits of mantissa;
+   // exponent >= 11 means shift >= 64 bits = undefined behavior. Reject by
+   // returning 0 so PoW target is unreachable and PoW fails safely instead of UB.
    uint32_t exponent = (bits >> 24) & 0xFF;
    uint32_t mantissa = bits & 0xFFFFFF;
+   if( exponent > 10 )
+      return 0;
    if( exponent <= 3 )
       return mantissa >> (8 * (3 - exponent));
    else

@@ -633,6 +633,8 @@ void_result accs_fulfill_spv_evaluator::do_evaluate( const accs_fulfill_spv_oper
 { try {
    const database& d = db();
    f_require_accs_leg( d.head_block_time() );
+   FC_ASSERT( HARDFORK_SPV_ACCS_PASSED( d.head_block_time() ),
+              "SPV ACCS hardfork has not passed" );
    FC_ASSERT( nullptr != d.find( op.seller ), "Seller account does not exist" );
    const accs_offer_object* offer = d.find( op.offer_id );
    FC_ASSERT( nullptr != offer, "Offer does not exist" );
@@ -651,14 +653,16 @@ void_result accs_fulfill_spv_evaluator::do_evaluate( const accs_fulfill_spv_oper
    FC_ASSERT( gw_itr->spv_capable, "Gateway does not accept SPV proofs" );
 
    // Select the SPV chain implementation based on chain_id.
+   // Chain ids match protocol::foreign_chain_id (oracle.hpp:201-209):
+   // 0=bitcoin, 3=dash, 4=dogecoin, 5=bitcoincash, 6=litecoin.
    std::unique_ptr<graphene::chain::spv::spv_chain> chain;
    switch( op.chain_id )
    {
       case 0: chain.reset( new graphene::chain::spv::bitcoin_spv() ); break;
-      case 1: chain.reset( new graphene::chain::spv::litecoin_spv() ); break;
-      case 2: chain.reset( new graphene::chain::spv::dash_spv() ); break;
-      case 3: chain.reset( new graphene::chain::spv::dogecoin_spv() ); break;
-      case 4: chain.reset( new graphene::chain::spv::bitcoincash_spv() ); break;
+      case 3: chain.reset( new graphene::chain::spv::dash_spv() ); break;
+      case 4: chain.reset( new graphene::chain::spv::dogecoin_spv() ); break;
+      case 5: chain.reset( new graphene::chain::spv::bitcoincash_spv() ); break;
+      case 6: chain.reset( new graphene::chain::spv::litecoin_spv() ); break;
       default: FC_ASSERT( false, "Unsupported SPV chain id" );
    }
    FC_ASSERT( op.chain_id == offer->chain_id, "SPV chain does not match offer chain" );

@@ -55,7 +55,6 @@ add_library( graphene_chain
              h2_economics.cpp
              accs_object.cpp
              spv/spv_chain.cpp
-             spv/spv_proof.cpp
              spv/bitcoin_spv.cpp
              spv/litecoin_spv.cpp
              spv/dash_spv.cpp

@@ -509,6 +509,10 @@ struct proposal_operation_hardfork_visitor
    void operator()(const graphene::chain::accs_claim_griefing_operation&) const {
       h2_require_gateway_leg(block_time);
    }
+   void operator()(const graphene::chain::accs_fulfill_spv_operation&) const {
+      FC_ASSERT( HARDFORK_SPV_ACCS_PASSED( block_time ),
+                 "SPV-ACCS hardfork not passed" );
+   }
 
    // loop and self visit in proposals
    void operator()(const graphene::chain::proposal_create_operation &v) const {

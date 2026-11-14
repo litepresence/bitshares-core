@@ -205,7 +205,8 @@ namespace graphene { namespace protocol {
        solana   = 2,
        dash     = 3,
        dogecoin = 4,
-       bitcoincash = 5
+       bitcoincash = 5,
+       litecoin = 6
     };
 
     /// Fixed-size foreign transaction id (32 bytes, all chains).

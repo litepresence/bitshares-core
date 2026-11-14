@@ -40,6 +40,7 @@ void accs_validate_foreign_recipient( uint8_t chain_id, const std::string& recip
       case 3: // DASH: base58 check addresses (alphanumeric)
       case 4: // DOGE: base58 check addresses (alphanumeric)
       case 5: // BCH: base58 check or CashAddr (alphanumeric)
+      case 6: // LTC: base58 check addresses (alphanumeric)
       {
          FC_ASSERT( recipient.size() >= 25 && recipient.size() <= 90,
                     "UTXO recipient length out of range" );
@@ -86,7 +87,7 @@ void accs_validate_foreign_recipient( uint8_t chain_id, const std::string& recip
 void accs_declare_gateway_operation::validate()const
 {
    FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( chain_id <= 5, "Invalid chain id" );
+   FC_ASSERT( chain_id <= 6, "Invalid chain id" );
    FC_ASSERT( foreign_asset_id.size() <= 256, "Foreign asset id too long" );
    if( spv_capable )
    {
@@ -121,7 +122,7 @@ void accs_create_offer_operation::validate()const
    FC_ASSERT( foreign_amount > 0, "Foreign amount must be positive" );
    FC_ASSERT( !foreign_recipient.empty(), "Foreign recipient must not be empty" );
    FC_ASSERT( foreign_recipient.size() <= 256, "Foreign recipient too long" );
-   FC_ASSERT( chain_id <= 2, "Invalid chain id" );
+   FC_ASSERT( chain_id <= 6, "Invalid chain id" );
    FC_ASSERT( foreign_asset_id.size() <= 256, "Foreign asset id too long" );
    accs_validate_foreign_recipient( chain_id, foreign_recipient );
 }

@@ -30,6 +30,9 @@ add_library( graphene_chain
 
              # As database takes the longest to compile, start it first
              ${GRAPHENE_DB_FILES}
+             cse_encoding.cpp
+             cse_exclusion_registry.cpp
+             muhash_commitment.cpp
              fork_database.cpp
 
              genesis_state.cpp

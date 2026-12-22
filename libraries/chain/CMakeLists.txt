@@ -69,6 +69,11 @@ add_library( graphene_chain
              state_mmr.cpp
              interval_proof.cpp
              stark_backend.cpp
+             snapshot_format.cpp
+             state_snapshot.cpp
+             background_validate.cpp
+             state_snapshot.cpp
+             background_validate.cpp
 
              account_object.cpp
              asset_object.cpp

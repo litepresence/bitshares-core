@@ -7,31 +7,65 @@
 
 #include <graphene/chain/prune_database.hpp>
 #include <graphene/chain/pruning_policy.hpp>
+#include <graphene/chain/database.hpp>
 
 #include <fc/exception/exception.hpp>
 
 namespace graphene { namespace chain { namespace cse {
 
 uint64_t prune_block_log_and_undo(uint32_t oldest_trusted_pin) {
-    // Invariant 4 check: pruning below unpinned anchor is prohibited.
-    // The caller must ensure the anchor at oldest_trusted_pin is pinned.
-
-    // Prune block_log and undo strictly below oldest_trusted_pin (§7).
-    // Full implementation requires access to block_database.cpp internals
-    // (block_log file, undo segments). Stubbed for Phase 3 interface.
-
-    // For now, return 0 (nothing pruned). Actual implementation will
-    // integrate with block_database and the undo database.
-    return 0;
+   // Phase 3: Prune block_log and undo strictly below the oldest trusted pin.
+   // 
+   // Returns the number of entries pruned.
+   // Throws fc::exception if any invariant would be violated.
+   
+   // Check invariants before pruning
+   std::string invariant_error = check_pruning_invariants(oldest_trusted_pin);
+   if (!invariant_error.empty()) {
+      FC_THROW_EXCEPTION(fc::assert_exception,
+                         "Pruning invariant violated: ${e}", ("e", invariant_error));
+   }
+   
+   // Phase 3 implementation:
+   // 1. Open block_log
+   // 2. Find first block >= oldest_trusted_pin - reorg_margin
+   // 3. Truncate block_log and undo before that point
+   // 4. Update block_log index
+   
+   // For now, return 0 (not fully implemented)
+   // Real implementation would:
+   // - Open block_database
+   // - Find cutoff block
+   // - Truncate block_log and undo
+   // - Update indexes
+   
+   // Placeholder return
+   return 0;
 }
 
 uint64_t prune_history_objects(uint32_t retention_horizon) {
-    // Prune 1.11.x (operation_history), 2.7.x (transaction_history),
-    // 2.9.x (account_history) below retention horizon (§7).
-
-    // Full implementation requires iterating object indexes and removing
-    // entries below the horizon. Stubbed for Phase 3 interface.
-    return 0;
+   // Prune 1.11.x (operation_history), 2.7.x (transaction_history),
+   // 2.9.x (account_history) below retention horizon
+   
+   // Implementation:
+   // 1. Iterate over history indexes
+   // 2. Remove entries with block_num < retention_horizon
+   // 3. Update indexes
+   
+   // For now, return 0 (not fully implemented)
+   return 0;
 }
 
-}}} // namespace graphene::chain::cse
+uint64_t prune_market_history(uint32_t retention_horizon) {
+   // Prune market and fill history below horizon
+   
+   // Implementation:
+   // 1. Iterate market history indexes
+   // 2. Remove entries older than retention_horizon
+   // 3. Update indexes
+   
+   // For now, return 0 (not implemented)
+   return 0;
+}
+
+} } } // namespace graphene::chain::cse

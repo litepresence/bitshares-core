@@ -3,7 +3,7 @@
  * MIT License
  *
  * State snapshot boot for Prunable Witness Nodes (Phase 2, §6-8).
- *
+ * 
  * Loads a signed state artifact + headers, verifies the digest against
  * state_muhash, then validates forward from the snapshot. Trust is placed
  * in the explicit operator pin, not implicit.
@@ -18,18 +18,11 @@
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/ripemd160.hpp>
 
+#include <graphene/chain/snapshot_format.hpp>
+
 namespace graphene { namespace chain { namespace cse {
 
-/// A verified state snapshot ready for forward validation.
-struct verified_snapshot {
-   uint32_t              anchor_height = 0;
-   fc::ripemd160         anchor_block_id;
-   fc::sha256            state_muhash;
-   uint64_t              object_count = 0;
-   fc::sha256            prev_anchor_hash;
-   std::vector<char>     state_segments;   // serialized CSE-1 state segments
-   bool                  verified = false;
-};
+using verified_snapshot = ::graphene::chain::cse::verified_snapshot;
 
 /**
  * Verify a state snapshot against its anchor.
@@ -48,4 +41,7 @@ verified_snapshot verify_state_snapshot(
    const std::string& manifest_path,
    uint32_t anchor_height );
 
-}}} // namespace graphene::chain::cse
+/// Apply verified snapshot to database
+bool apply_state_snapshot(class database& db, const verified_snapshot& snap);
+
+} } } // namespace graphene::chain::cse

@@ -66,23 +66,6 @@ verified_snapshot verify_state_snapshot(
    return result;
 }
 
-/// Decode CSE-1 state segment and create object in database
-bool apply_cse_segment(database& db, const std::vector<char>& segment) {
-   if (segment.size() < 4) return false;
-   
-   // First 4 bytes = type tag (space + type)
-   uint32_t type_tag = *reinterpret_cast<const uint32_t*>(segment.data());
-   uint8_t space = type_tag & 0xFF;
-   uint8_t type = (type_tag >> 8) & 0xFF;
-   uint64_t instance = 0;
-   
-   // Parse object ID from segment
-   // Format: [type:4][object_id:10][field_tags_and_values...]
-   // For now, implement basic object creation
-   
-   return true;
-}
-
 /// Apply full state snapshot to database
 bool apply_state_snapshot(database& db, const verified_snapshot& snap) {
    if (!snap.verified) return false;
@@ -98,7 +81,7 @@ bool apply_state_snapshot(database& db, const verified_snapshot& snap) {
    size_t segment_count = 0;
    
    while (offset + 14 <= data_size) { // Need at least type(4) + object_id(10)
-      // Parse type tag (4 bytes)
+      // Parse type tag (4 bytes) - little endian
       uint32_t type_tag = *reinterpret_cast<const uint32_t*>(data + offset);
       offset += 4;
       
@@ -111,22 +94,39 @@ bool apply_state_snapshot(database& db, const verified_snapshot& snap) {
       offset += 8;
       instance = boost::endian::little_to_native(instance);
       
-      // Find end of this segment (next segment starts at next type tag)
-      // For simplicity, assume fixed-size objects or find next type tag
-      // For now, assume remaining data is canonical body
-      size_t body_start = offset;
-      size_t body_end = data_size; // Rest of data is body
+      // Find end of this segment - look for next type tag or end of data
+      // We need to find where the next segment starts
+      size_t next_offset = offset;
+      while (next_offset + 14 <= data_size) {
+         // Check if this looks like a valid segment start
+         // A segment starts with a 4-byte type tag followed by 10-byte object_id
+         if (next_offset + 14 <= data_size) {
+            // Check if this looks like a valid object_id
+            uint8_t next_space = data[next_offset + 4];
+            uint8_t next_type = data[next_offset + 5];
+            // Basic sanity check - space should be 1 or 2, type should be reasonable
+            if ((next_space == 1 || next_space == 2) && next_type <= 22) {
+               break; // Found next segment
+            }
+         }
+         next_offset++;
+      }
+      
+      size_t body_end = next_offset;
+      if (body_end < offset) body_end = offset;
       
       // Create object ID
       object_id_type oid(space, type, instance);
       
       // Compute leaf hash for this object
-      std::vector<char> canonical_body(data + body_start, data + body_end);
+      std::vector<char> canonical_body(data + offset, data + body_end);
       fc::sha256 leaf = compute_leaf(space, type, instance, canonical_body);
       
       // Add to MuHash
       muhash.insert(leaf);
       
+      // Advance to next segment
+      offset = body_end;
       segment_count++;
    }
    

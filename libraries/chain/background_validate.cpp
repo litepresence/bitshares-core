@@ -48,6 +48,8 @@ public:
    
    bool is_running() const { return _running; }
    bool is_done() const { return _done; }
+   bool has_error() const { return _error; }
+   const std::string& error_message() const { return _error_msg; }
    
 private:
    database _db;
@@ -69,7 +71,6 @@ private:
 
 background_chainstate::background_chainstate(database& primary_db, const std::string& block_log_path)
    : _db(), _block_log_path(block_log_path) {
-   // Initialize with minimal config
    // The actual implementation would copy relevant config from primary_db
 }
 
@@ -89,8 +90,9 @@ void background_chainstate::start_replay(uint32_t start_height, uint32_t end_hei
 }
 
 void background_chainstate::wait() {
-   std::unique_lock<std::mutex> lock(_mutex);
-   _cv.wait(lock, [this] { return _done.load() || _error.load(); });
+   if (_thread.joinable()) {
+      _thread.join();
+   }
 }
 
 void background_chainstate::replay_loop() {
@@ -99,7 +101,6 @@ void background_chainstate::replay_loop() {
       // Replay blocks from _start_height to _end_height
       // Apply each block to _db
       
-      // For now, stub implementation
       // Real implementation would:
       // 1. Open block_log at _block_log_path
       // 2. Seek to _start_height
@@ -117,7 +118,6 @@ void background_chainstate::replay_loop() {
    _done = true;
    _cv.notify_all();
 }
-
 
 background_validation_result run_background_validation(
    const std::string& snapshot_path,

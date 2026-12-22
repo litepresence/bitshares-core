@@ -3,6 +3,9 @@
  * MIT License
  *
  * Prune database implementation (Phase 3, §7).
+ * 
+ * Prunes block_log and undo below oldest trusted pin, and history objects
+ * below retention horizon. Opt-in per operator, forever.
  */
 
 #include <graphene/chain/prune_database.hpp>
@@ -29,7 +32,7 @@ uint64_t prune_block_log_and_undo(uint32_t oldest_trusted_pin) {
    // Phase 3 implementation:
    // 1. Open block_log
    // 2. Find first block >= oldest_trusted_pin - reorg_margin
-   // 3. Truncate block_log and undo before that point
+   // 3. Truncate block_log and undo below that point
    // 4. Update block_log index
    
    // For now, return 0 (not fully implemented)

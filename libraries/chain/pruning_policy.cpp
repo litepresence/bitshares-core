@@ -3,6 +3,24 @@
  * MIT License
  *
  * Pruning policy implementation (Phase 3, §7).
+ * 
+ * Never prune:
+ *   - CSE include-set objects (protocol 1.2-1.22, impl 2.0, 2.1, 2.3-2.6, 2.8, 2.10-2.18)
+ *   - Allocation counters
+ *   - block_summary inside TaPoS window
+ *   - block_log and undo from oldest trusted pin to head + reorg margin
+ *   - anchor chain itself
+ * 
+ * May prune:
+ *   - block_log and undo strictly below oldest trusted pin
+ *   - 1.11.x (operation_history), 2.7.x (transaction_history), 2.9.x (account_history)
+ *   - market and fill history below horizon
+ * 
+ * Four invariants:
+ * 1. Never renumber IDs
+ * 2. Never null history pointers (most_recent_op, total_ops, removed_ops stay byte-identical)
+ * 3. Never prune reachable object (reference closure)
+ * 4. Never prune below unpinned anchor
  */
 
 #include <graphene/chain/pruning_policy.hpp>
@@ -52,7 +70,7 @@ bool pruning_policy::is_never_prune_type(uint8_t space, uint8_t type) {
          case 4:  // asset_bitasset_data
          case 5:  // account_balance
          case 6:  // account_statistics
-         case 8:  // block_summary (inside TaPoS window)
+         case 8:  // block_summary (never prune inside TaPoS window)
          case 10: // blinded_balance
          case 11: // chain_property
          case 12: // witness_schedule
@@ -82,11 +100,9 @@ bool pruning_policy::may_prune(uint8_t space, uint8_t type) {
    //   1.11.x (operation_history), 2.7.x (transaction_history), 2.9.x (account_history)
    //   below the retention horizon
    //   market and fill history below horizon
-   
    if (space == 1 && type == 11) return true;  // operation_history
    if (space == 2 && type == 7) return true;   // transaction_history
    if (space == 2 && type == 9) return true;   // account_history
-   
    return false;
 }
 
@@ -119,74 +135,9 @@ std::set<graphene::db::object_id_type> compute_reference_closure(
 {
    std::set<graphene::db::object_id_type> closure = roots;
    
-   // TODO: Implement actual reference traversal
-   // This would traverse all object references (e.g., account -> statistics, 
-   // asset -> dynamic_data, limit_order -> account, etc.)
-   // and add all reachable objects to the closure.
-   
+   // For a full implementation, this would need database access to traverse references
+   // This is a stub - the real implementation needs database access
    return closure;
-}
-
-uint64_t prune_block_log_and_undo(uint32_t oldest_trusted_pin) {
-   // Phase 3: Prune block_log and undo strictly below oldest trusted pin
-   // 
-   // This requires integration with block_log and undo database
-   // Returns number of entries pruned
-   
-   // For now, return 0 (not implemented)
-   // Real implementation would:
-   // 1. Open block_log
-   // 2. Find first block >= oldest_trusted_pin - reorg_margin
-   // 3. Truncate block_log and undo before that point
-   // 4. Update block_log index
-   
-   return 0;
-}
-
-uint64_t prune_history_objects(uint32_t retention_horizon) {
-   // Prune 1.11.x (operation_history), 2.7.x (transaction_history),
-   // 2.9.x (account_history) below retention horizon
-   
-   // For now, return 0 (not implemented)
-   // Real implementation would:
-   // 1. Iterate over history indexes
-   // 2. Remove entries with block_num < retention_horizon
-   // 3. Update indexes
-   
-   return 0;
-}
-
-uint64_t prune_market_history(uint32_t retention_horizon) {
-   // Prune market and fill history below horizon
-   
-   // For now, return 0 (not implemented)
-   return 0;
-}
-
-std::set<graphene::db::object_id_type> compute_pruning_reference_closure(
-   const std::set<graphene::db::object_id_type>& roots )
-{
-   // Compute the transitive closure of all objects reachable from roots
-   // This is used to assert invariant 3: never prune reachable object
-   
-   std::set<graphene::db::object_id_type> closure = roots;
-   
-   // TODO: Implement actual reference traversal
-   // Need to traverse:
-   // - account -> account_statistics, balance, vesting_balance, limit_order, etc.
-   // - asset -> asset_dynamic_data, asset_bitasset_data, collateral_bid, etc.
-   // - limit_order -> account, asset
-   // - call_order -> account, asset_bitasset_data
-   // - witness -> account
-   // - committee_member -> account
-   // - proposal -> account
-   // - vesting_balance -> account, asset
-   // - worker -> account
-   // - htlc -> from, to, asset
-   // - liquidity_pool -> asset_a, asset_b
-   // etc.
-   
-   return roots; // placeholder
 }
 
 std::string check_pruning_invariants(uint32_t oldest_trusted_pin) {

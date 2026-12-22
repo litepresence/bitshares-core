@@ -1634,11 +1634,17 @@ static fc::sha256 compute_state_mmr_root(database& db)
    // MMR leaves sorted by (space, type, instance) - §4.4
    // Returns root hash for inclusion/exclusion proofs
    
-   // Check if this is an annual pin
+   // Check if this is an annual pin using block time
    // Annual pin: maintenance height is multiple of (maintenance_interval * 365) approximately
    const auto& gpo = db.get_global_properties();
    uint32_t maintenance_interval = gpo.parameters.maintenance_interval;
-   uint32_t annual_height = maintenance_interval * 365 * 24 * 60 * 60 / gpo.parameters.block_interval;
+   uint32_t block_interval = gpo.parameters.block_interval;
+   
+   // Calculate blocks per year: maintenance_interval * 365 * 24 * 60 * 60 / block_interval
+   uint32_t annual_height = 0;
+   if (block_interval > 0) {
+      annual_height = (maintenance_interval * 365 * 24 * 60 * 60) / block_interval;
+   }
    
    uint32_t current_height = db.head_block_num();
    if (annual_height == 0 || current_height % annual_height != 0) {
@@ -1648,10 +1654,8 @@ static fc::sha256 compute_state_mmr_root(database& db)
    // Phase 4: Build MMR from current state objects
    state_mmr mmr;
    
-   // Add all CSE include-set objects to MMR
-   // Iterate over all objects in the database
-   // For each object in the CSE include set, add to MMR
-   
+   // Iterate over all CSE include-set objects and add to MMR
+   // This is a stub - the real implementation would iterate over all object indexes
    // For now, return zero until object encoders are wired
    // TODO: Implement actual MMR construction from database objects
    return fc::sha256();
@@ -1689,7 +1693,15 @@ void database::emit_state_anchor()
    
    // Phase 4: Publish MMR root at annual pins (§4.2)
    // Annual pin: maintenance height is multiple of (maintenance_interval * 365) approximately
-   bool is_annual_pin = (head_block_num() % (365 * 24 * 60 * 60 / 3)) == 0; // approximate annual interval
+   const auto& gpo = get_global_properties();
+    uint32_t maintenance_interval = gpo.parameters.maintenance_interval;
+    uint32_t block_interval = gpo.parameters.block_interval;
+    uint32_t annual_height = 0;
+    if (block_interval > 0) {
+       annual_height = (maintenance_interval * 365 * 24 * 60 * 60) / block_interval;
+    }
+    uint32_t current_height = head_block_num();
+    bool is_annual_pin = (annual_height > 0 && head_block_num() % annual_height == 0); // approximate annual interval
    if (is_annual_pin) {
       record.state_mmr_root = compute_state_mmr_root(*this); // zero if absent, MMR root at annual pins
    } else {

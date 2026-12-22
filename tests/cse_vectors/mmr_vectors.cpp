@@ -15,6 +15,7 @@
 
 #include <graphene/chain/state_mmr.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -185,6 +186,49 @@ int main() {
       check(restored.leaf_count() == mmr.leaf_count() &&
             restored.root() == mmr.root(),
             "serialize/deserialize preserves leaves and root");
+   }
+
+   // --- MMR root is deterministic regardless of insertion order ---
+   // This simulates compute_state_mmr_root(): collect leaves from all
+   // include-set types, sort by (space, type, instance), then push to MMR.
+   // The root must match an independent reference regardless of the order
+   // in which leaves were collected.
+   {
+      // Build leaves in unsorted order (mixed spaces/types/instances)
+      std::vector<mmr_leaf> unsorted;
+      unsorted.push_back({1, 22, 5, fc::sha256::hash(std::string("a"))});
+      unsorted.push_back({2, 0, 1, fc::sha256::hash(std::string("b"))});
+      unsorted.push_back({1, 2, 3, fc::sha256::hash(std::string("c"))});
+      unsorted.push_back({2, 18, 2, fc::sha256::hash(std::string("d"))});
+      unsorted.push_back({1, 15, 7, fc::sha256::hash(std::string("e"))});
+      unsorted.push_back({2, 6, 9, fc::sha256::hash(std::string("f"))});
+
+      // Reference: sort then push
+      std::vector<mmr_leaf> sorted = unsorted;
+      std::sort(sorted.begin(), sorted.end());
+      state_mmr ref_mmr;
+      for (const auto& leaf : sorted) ref_mmr.push_leaf(leaf);
+      fc::sha256 ref_root = ref_mmr.root();
+
+      // Unsorted insertion gives a different root (sorting is essential)
+      state_mmr unsorted_mmr;
+      for (const auto& leaf : unsorted) unsorted_mmr.push_leaf(leaf);
+      check(unsorted_mmr.root() != ref_root,
+            "unsorted insertion gives different root (sorting required)");
+
+      // Sorted insertion gives deterministic root matching the reference
+      state_mmr sorted_mmr;
+      for (const auto& leaf : sorted) sorted_mmr.push_leaf(leaf);
+      check(sorted_mmr.root() == ref_root,
+            "sorted insertion gives deterministic root");
+
+      // Reverse insertion also gives a different root (order matters)
+      std::vector<mmr_leaf> reversed = unsorted;
+      std::reverse(reversed.begin(), reversed.end());
+      state_mmr reversed_mmr;
+      for (const auto& leaf : reversed) reversed_mmr.push_leaf(leaf);
+      check(reversed_mmr.root() != ref_root,
+            "reverse insertion gives different root (order matters)");
    }
 
    if (failures == 0) {

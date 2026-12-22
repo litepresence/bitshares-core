@@ -601,10 +601,14 @@ void application_impl::startup()
    if( _options->count("enable-p2p-network") > 0 )
       enable_p2p_network = _options->at("enable-p2p-network").as<bool>();
 
-   // Phase 3: Enable pruning if requested (opt-in, never mandatory per BSIP §7)
-   if( _options->count("enable-pruning") > 0 )
+   // Phase 3: Enable pruning only when explicitly requested
+   // (opt-in, never mandatory per BSIP §7). The option has a default value,
+   // so count() is always non-zero; the boolean value decides.
+   if( _options->count("enable-pruning") > 0 &&
+       _options->at("enable-pruning").as<bool>() )
    {
-      ilog( "Pruning enabled (opt-in, Phase 3)" );
+      wlog( "Pruning requested, but pruning is not implemented yet: "
+            "no block_log, undo, or history data will be removed" );
       _chain_db->enable_pruning();
    }
 

@@ -106,6 +106,13 @@ interval_proof_verification_result generate_interval_proof_stark(
    stark_proof& out_proof )
 {
    interval_proof_verification_result result;
+
+   if (state_transitions.empty()) {
+      result.valid = false;
+      result.anchors_match = false;
+      result.error_message = "No state transitions to prove";
+      return result;
+   }
    
    // Build execution trace from state transitions
    execution_trace trace;
@@ -123,7 +130,6 @@ interval_proof_verification_result generate_interval_proof_stark(
    // Create prover (use default backend)
    auto prover = stark_factory::create_prover("default");
    if (!prover->initialize(stark_config{})) {
-      interval_proof_verification_result result;
       result.valid = false;
       result.anchors_match = false;
       result.error_message = "STARK prover initialization failed (no backend registered)";
@@ -132,7 +138,6 @@ interval_proof_verification_result generate_interval_proof_stark(
    
    stark_proof proof;
    if (!prover->prove(trace, proof)) {
-      interval_proof_verification_result result;
       result.valid = false;
       result.anchors_match = false;
       result.error_message = "STARK proof generation failed (stub implementation)";
@@ -141,8 +146,10 @@ interval_proof_verification_result generate_interval_proof_stark(
    
    out_proof = std::move(proof);
    
+   // The proof was produced, but nothing binds start_anchor_hash /
+   // end_anchor_hash to it yet, so do not claim they match.
    result.valid = true;
-   result.anchors_match = true;
+   result.anchors_match = false;
    result.error_message = "";
    return result;
 }
@@ -151,22 +158,15 @@ interval_proof_verification_result verify_interval_proof_stark(
    const interval_validity_proof& proof )
 {
    interval_proof_verification_result result;
-   
-   // Verify anchors match
-   if (proof.start_anchor_hash != proof.start_anchor_hash ||
-       proof.end_anchor_hash != proof.end_anchor_hash) {
-      result.valid = false;
-      result.anchors_match = false;
-      result.error_message = "Anchor hashes don't match expected values";
-      return result;
-   }
-   
+
+   // Anchor matching requires the expected anchor hashes, which this
+   // signature does not carry. Do not claim they match.
+   result.anchors_match = false;
+
    // Verify STARK proof
    auto verifier = stark_factory::create_verifier("default");
    if (!verifier->initialize(stark_config{})) {
-      interval_proof_verification_result result;
       result.valid = false;
-      result.anchors_match = false;
       result.error_message = "STARK verifier initialization failed (stub implementation)";
       return result;
    }
@@ -180,15 +180,12 @@ interval_proof_verification_result verify_interval_proof_stark(
    std::vector<fc::sha256> public_inputs, public_outputs;
    
    if (!verifier->verify(stark_proof_obj, public_inputs, public_outputs)) {
-      interval_proof_verification_result result;
       result.valid = false;
-      result.anchors_match = false;
       result.error_message = "STARK proof verification failed (stub implementation)";
       return result;
    }
    
    result.valid = true;
-   result.anchors_match = true;
    result.error_message = "";
    return result;
 }

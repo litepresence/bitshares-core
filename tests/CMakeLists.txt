@@ -47,5 +47,15 @@ endif(MSVC)
 file(GLOB ES_SOURCES "elasticsearch/*.cpp")
 add_executable( es_test ${ES_SOURCES} )
 target_link_libraries( es_test database_fixture ${PLATFORM_SPECIFIC_LIBS} )
-                       
+
+# Prunable Witness Nodes conformance tests (standalone executables)
+add_executable( cse_vectors_test cse_vectors/cpp_vectors.cpp )
+target_link_libraries( cse_vectors_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( state_mmr_test cse_vectors/mmr_vectors.cpp )
+target_link_libraries( state_mmr_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( snapshot_format_test cse_vectors/snapshot_vectors.cpp )
+target_link_libraries( snapshot_format_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
 add_subdirectory( generate_empty_blocks )

@@ -3,19 +3,19 @@
  * MIT License
  *
  * Pruning policy implementation (Phase 3, §7).
- * 
+ *
  * Never prune:
  *   - CSE include-set objects (protocol 1.2-1.22, impl 2.0, 2.1, 2.3-2.6, 2.8, 2.10-2.18)
  *   - Allocation counters
  *   - block_summary inside TaPoS window
  *   - block_log and undo from oldest trusted pin to head + reorg margin
  *   - anchor chain itself
- * 
+ *
  * May prune:
  *   - block_log and undo strictly below oldest trusted pin
  *   - 1.11.x (operation_history), 2.7.x (transaction_history), 2.9.x (account_history)
  *   - market and fill history below horizon
- * 
+ *
  * Four invariants:
  * 1. Never renumber IDs
  * 2. Never null history pointers (most_recent_op, total_ops, removed_ops stay byte-identical)
@@ -24,15 +24,18 @@
  */
 
 #include <graphene/chain/pruning_policy.hpp>
+#include <graphene/chain/database.hpp>
+#include <graphene/chain/anchor_object.hpp>
 
 #include <set>
 #include <map>
+#include <vector>
 
 namespace graphene { namespace chain { namespace cse {
 
 bool pruning_policy::is_never_prune_type(uint8_t space, uint8_t type) {
    // CSE include-set types (§2.1) that must NEVER be pruned
-   
+
    // Protocol space (1.x.x)
    if (space == 1) {
       switch (type) {
@@ -60,7 +63,7 @@ bool pruning_policy::is_never_prune_type(uint8_t space, uint8_t type) {
             break;
       }
    }
-   
+
    // Implementation space (2.x.x)
    if (space == 2) {
       switch (type) {
@@ -86,7 +89,7 @@ bool pruning_policy::is_never_prune_type(uint8_t space, uint8_t type) {
             break;
       }
    }
-   
+
    return false;
 }
 
@@ -114,15 +117,15 @@ bool pruning_policy::can_prune_below(uint32_t anchor_height, bool anchor_is_pinn
 
 std::vector<std::pair<uint8_t, uint8_t>> pruning_policy::get_never_prune_types() {
    std::vector<std::pair<uint8_t, uint8_t>> types;
-   
+
    // Protocol space
    const uint8_t proto_never[] = {2,3,4,5,6,7,8,10,12,13,14,15,16,17,18,19,20,21,22};
    for (uint8_t t : proto_never) types.push_back({1, t});
-   
+
    // Implementation space
    const uint8_t impl_never[] = {0,1,3,4,5,6,8,10,11,12,13,14,15,16,17,18,19};
    for (uint8_t t : impl_never) types.push_back({2, t});
-   
+
    return types;
 }
 
@@ -130,6 +133,8 @@ std::vector<std::pair<uint8_t, uint8_t>> pruning_policy::get_may_prune_types() {
    return {{1, 11}, {2, 7}, {2, 9}}; // operation_history, transaction_history, account_history
 }
 
+/// Reference closure: compute all objects reachable from roots
+/// Used to assert invariant 3 before pruning
 std::set<graphene::db::object_id_type> compute_reference_closure(
    const std::set<graphene::db::object_id_type>& roots )
 {
@@ -140,22 +145,18 @@ std::set<graphene::db::object_id_type> compute_reference_closure(
    return closure;
 }
 
+/// Check if pruning would violate any invariant
+/// Returns empty string if safe, error message if violated
 std::string check_pruning_invariants(uint32_t oldest_trusted_pin) {
-   // Check all four invariants before pruning
-   
-   // Invariant 1: Never renumber IDs
-   // (Enforced by object_id_type implementation - IDs never renumbered)
-   
-   // Invariant 2: Never null history pointers
-   // (account_statistics.most_recent_op, total_ops, removed_ops stay byte-identical)
-   
-   // Invariant 3: Never prune reachable object
-   // (Reference closure computed and checked)
-   
-   // Invariant 4: Never prune below unpinned anchor
-   // (Check anchor is pinned)
-   
-   return ""; // empty = all invariants satisfied
+   // Invariant 1 (IDs never renumbered) holds by construction: objects are
+   // removed by ID and IDs are never reused.
+   //
+   // Invariants 2 (history pointers byte-identical), 3 (reference closure)
+   // and 4 (anchor pinned) need database access, which this free function
+   // does not have. Claiming they hold without checking them would be
+   // fail-open, so report that pruning is unavailable instead.
+   (void)oldest_trusted_pin;
+   return "pruning invariant checks require database access and the reference closure; pruning is not available";
 }
 
 bool verify_post_prune_integrity() {
@@ -169,4 +170,4 @@ bool verify_post_prune_integrity() {
    return true; // placeholder
 }
 
-} } } // namespace graphene::chain::cse
+}}} // namespace graphene::chain::cse

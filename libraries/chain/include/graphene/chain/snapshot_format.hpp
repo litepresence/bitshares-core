@@ -10,7 +10,15 @@
  *           32 bytes state_mmr_root, 8 bytes object_count,
  *           32 bytes prev_anchor_hash
  *   Segments: [count: 8 bytes] followed by segment data
- *             Each segment: 4 bytes type, 8 bytes length, data
+ *             Each segment: 4 bytes type (LE), 8 bytes length (LE), payload
+ *
+ * The same segment layout is used in memory: the flat `state_segments`
+ * buffer is a concatenation of type(4 LE) + length(8 LE) + payload.
+ *
+ * A segment payload is a sequence of framed CSE-1 objects:
+ *   object_len(4 LE) + type_tag(4 LE) + space(1) + type(1) + instance(8 LE)
+ *   + canonical_body(object_len - 14)
+ * The length prefix makes object boundaries unambiguous.
  */
 
 #pragma once
@@ -27,7 +35,7 @@ namespace graphene { namespace chain { namespace cse {
 
 /// Snapshot file header
 struct snapshot_header {
-   char magic[4];                    // "BTS1"
+   char magic[4] = {'B','T','S','1'}; // "BTS1"
    uint32_t version = 1;
    uint64_t anchor_height = 0;
    fc::ripemd160 anchor_block_id;
@@ -68,7 +76,8 @@ struct verified_snapshot {
 /// Snapshot reader/writer
 class snapshot_io {
 public:
-   /// Write snapshot to file
+   /// Write snapshot to file. Each segment is the canonical
+   /// type(4 LE) + length(8 LE) + payload form; the length must match.
    static bool write_snapshot(const std::string& path,
                                const snapshot_header& header,
                                const std::vector<std::vector<char>>& segments);

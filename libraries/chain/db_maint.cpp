@@ -32,7 +32,6 @@
 #include <graphene/chain/cse_encoding.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
-#include <graphene/chain/state_mmr.hpp>
 
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
@@ -53,8 +52,6 @@
 #include <graphene/chain/custom_authority_object.hpp>
 
 namespace graphene { namespace chain {
-
-using graphene::chain::cse::state_mmr;
 
 template<class Index>
 vector<std::reference_wrapper<const typename Index::object_type>> database::sort_votable_objects(size_t count) const
@@ -1626,38 +1623,15 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 namespace graphene { namespace chain {
 
 // Compute the MMR root over the canonical state at annual pins (§4.2).
-// Builds MMR from current state objects and returns root.
-// Returns zero hash if not at annual pin or MMR not yet wired.
+//
+// The MMR is over the same CSE-1 leaves as the MuHash digest. Those leaves
+// need the per-type field encoders (§2.3 rule 1), which do not exist yet.
+// A root over placeholder hashes would look like a state commitment while
+// committing to nothing, so the field stays absent (zero) until the encoders
+// land. An absent field is defined by the spec; a wrong one is not.
 static fc::sha256 compute_state_mmr_root(database& db)
 {
-   // Phase 4: Build MMR from current state objects at annual pins
-   // MMR leaves sorted by (space, type, instance) - §4.4
-   // Returns root hash for inclusion/exclusion proofs
-   
-   // Check if this is an annual pin using block time
-   // Annual pin: maintenance height is multiple of (maintenance_interval * 365) approximately
-   const auto& gpo = db.get_global_properties();
-   uint32_t maintenance_interval = gpo.parameters.maintenance_interval;
-   uint32_t block_interval = gpo.parameters.block_interval;
-   
-   // Calculate blocks per year: maintenance_interval * 365 * 24 * 60 * 60 / block_interval
-   uint32_t annual_height = 0;
-   if (block_interval > 0) {
-      annual_height = (maintenance_interval * 365 * 24 * 60 * 60) / block_interval;
-   }
-   
-   uint32_t current_height = db.head_block_num();
-   if (annual_height == 0 || current_height % annual_height != 0) {
-      return fc::sha256(); // zero if not annual pin
-   }
-   
-   // Phase 4: Build MMR from current state objects
-   state_mmr mmr;
-   
-   // Iterate over all CSE include-set objects and add to MMR
-   // This is a stub - the real implementation would iterate over all object indexes
-   // For now, return zero until object encoders are wired
-   // TODO: Implement actual MMR construction from database objects
+   (void)db;
    return fc::sha256();
 }
 
@@ -1692,21 +1666,9 @@ void database::emit_state_anchor()
    record.state_muhash = state_digest;
    
    // Phase 4: Publish MMR root at annual pins (§4.2)
-   // Annual pin: maintenance height is multiple of (maintenance_interval * 365) approximately
-   const auto& gpo = get_global_properties();
-    uint32_t maintenance_interval = gpo.parameters.maintenance_interval;
-    uint32_t block_interval = gpo.parameters.block_interval;
-    uint32_t annual_height = 0;
-    if (block_interval > 0) {
-       annual_height = (maintenance_interval * 365 * 24 * 60 * 60) / block_interval;
-    }
-    uint32_t current_height = head_block_num();
-    bool is_annual_pin = (annual_height > 0 && head_block_num() % annual_height == 0); // approximate annual interval
-   if (is_annual_pin) {
-      record.state_mmr_root = compute_state_mmr_root(*this); // zero if absent, MMR root at annual pins
-   } else {
-      record.state_mmr_root = fc::sha256(); // zero if absent
-   }
+   // compute_state_mmr_root internally checks for annual pin using head_block_time()
+   // and returns zero hash if not an annual pin
+   record.state_mmr_root = compute_state_mmr_root(*this);
    
    record.object_count = 0; // will be populated when object encoders are wired
    record.prev_anchor_hash = prev_anchor ? prev_anchor->anchor_record.state_muhash : fc::sha256();

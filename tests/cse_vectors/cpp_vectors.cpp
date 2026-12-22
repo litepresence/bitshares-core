@@ -103,21 +103,46 @@ int main() {
     check(leaf1 != leaf3, "different space produces different leaf");
 
     // --- rolling vs sweep (primary conformance test §3.2) ---
-    std::vector<std::tuple<uint8_t, uint8_t, uint64_t, std::vector<char>>> objs;
-    objs.emplace_back(1, 2, 1001, account_body("alice", 1000));
-    objs.emplace_back(1, 2, 1002, account_body("bob", 2000));
-    objs.emplace_back(1, 3, 3001, account_body("asset-A", 5000000));
+    // Rolling mode follows mutations (create / modify / remove); sweep mode
+    // recomputes from the final object set. They must agree.
+    struct live_obj {
+        uint8_t space; uint8_t type; uint64_t instance; std::vector<char> body;
+    };
+    auto leaf_of = [](const live_obj& o) {
+        return compute_leaf(o.space, o.type, o.instance, o.body);
+    };
 
+    std::vector<live_obj> live;
     muhash_commitment rolling;
-    muhash_commitment sweep;
-    for (const auto& o : objs) {
-        auto leaf = compute_leaf(std::get<0>(o), std::get<1>(o),
-                                 std::get<2>(o), std::get<3>(o));
-        rolling.insert(leaf);
-        sweep.insert(leaf);
+
+    // create 1.2.1001
+    live.push_back({1, 2, 1001, account_body("alice", 1000)});
+    rolling.insert(leaf_of(live.back()));
+    // create 1.2.1002
+    live.push_back({1, 2, 1002, account_body("bob", 2000)});
+    rolling.insert(leaf_of(live.back()));
+    // modify 1.2.1001
+    {
+        fc::sha256 old_leaf = leaf_of(live[0]);
+        live[0].body = account_body("alice", 1500);
+        rolling.modify(old_leaf, leaf_of(live[0]));
     }
+    // create then remove 1.3.3001
+    live.push_back({1, 3, 3001, account_body("asset-A", 5000000)});
+    rolling.insert(leaf_of(live.back()));
+    {
+        fc::sha256 removed = leaf_of(live.back());
+        live.pop_back();
+        rolling.remove(removed);
+    }
+    // create 1.2.1003
+    live.push_back({1, 2, 1003, account_body("carol", 3000)});
+    rolling.insert(leaf_of(live.back()));
+
+    muhash_commitment sweep;
+    for (const auto& o : live) sweep.insert(leaf_of(o));
     check(rolling.finalize() == sweep.finalize(),
-          "rolling == sweep digest (primary conformance test)");
+          "rolling (create/modify/remove) == sweep digest (primary conformance test)");
 
     // --- insert/remove/modify consistency ---
     muhash_commitment m;

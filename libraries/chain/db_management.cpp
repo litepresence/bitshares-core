@@ -26,6 +26,7 @@
 
 #include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/prune_database.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
@@ -226,6 +227,40 @@ void database::open(
       _opened = true;
    }
    FC_CAPTURE_LOG_AND_RETHROW( (data_dir) )
+}
+
+void database::open_from_snapshot(
+   const fc::path& data_dir,
+   const fc::path& snapshot_path,
+   std::function<genesis_state_type()> genesis_loader,
+   const std::string& db_version )
+{
+   try
+   {
+      ilog( "Loading state snapshot from ${p}", ("p", snapshot_path) );
+
+      // Phase 2: Verify state snapshot against anchor
+      auto verified_snapshot = graphene::chain::cse::verify_state_snapshot(
+         snapshot_path.generic_string(),
+         "", // manifest_path - would be derived from snapshot_path
+         0 // anchor_height - would be derived from manifest
+      );
+
+      if( !verified_snapshot.verified )
+      {
+         wlog( "State snapshot verification failed, falling back to genesis replay" );
+         open( data_dir, genesis_loader, db_version );
+         return;
+      }
+
+      // Apply state segments to the database
+      // This requires implementing CSE-1 decoding + object creation
+      // For now, fall back to genesis replay
+      wlog( "State snapshot apply not yet fully implemented, falling back to genesis replay" );
+      open( data_dir, genesis_loader, db_version );
+      return;
+   }
+   FC_CAPTURE_LOG_AND_RETHROW( (data_dir)(snapshot_path) )
 }
 
 void database::close(bool rewinding)

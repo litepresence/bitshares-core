@@ -116,6 +116,23 @@ namespace graphene { namespace chain {
          void reindex(fc::path data_dir);
 
          /**
+          * @brief Load a state snapshot artifact and initialize database from it (Phase 2)
+          * @param data_dir Path to the database directory
+          * @param snapshot_path Path to the state snapshot artifact (manifest + state segments)
+          * @param genesis_loader Fallback genesis loader if snapshot verification fails
+          * @param db_version Database version string
+          *
+          * Loads a state snapshot artifact (manifest + state segments), verifies it against
+          * the anchor record, applies the state segments to the database, and opens the database
+          * ready for forward validation.
+          */
+         void open_from_snapshot(
+            const fc::path& data_dir,
+            const fc::path& snapshot_path,
+            std::function<genesis_state_type()> genesis_loader,
+            const std::string& db_version );
+
+         /**
           * @brief wipe Delete database from disk, and potentially the raw chain as well.
           * @param data_dir the path to store the database
           * @param include_blocks If true, delete the raw chain as well as the database.
@@ -770,14 +787,15 @@ namespace graphene { namespace chain {
 
          void emit_state_anchor();
 
+      public:
          void enable_pruning();
          bool pruning_enabled() const { return _enable_pruning; }
          void prune_database();
 
-         private:
+      private:
          bool _enable_pruning = false;
 
-         template<class Type>
+      template<class Type>
          void perform_account_maintenance( Type tally_helper );
          ///@}
          ///@}

@@ -601,14 +601,23 @@ void application_impl::startup()
    if( _options->count("enable-p2p-network") > 0 )
       enable_p2p_network = _options->at("enable-p2p-network").as<bool>();
 
+   // Phase 3: Enable pruning if requested (opt-in, never mandatory per BSIP §7)
+   if( _options->count("enable-pruning") > 0 )
+   {
+      ilog( "Pruning enabled (opt-in, Phase 3)" );
+      _chain_db->enable_pruning();
+   }
+
    if( _options->count("state-snapshot") > 0 )
    {
-      // Phase 2: boot from state snapshot instead of replaying from genesis (§6-8)
+      // Phase 2: boot from state snapshot instead of replaying from genesis (Phase 2)
       auto snapshot_path = _options->at("state-snapshot").as<std::string>();
       ilog("Booting from state snapshot: ${p}", ("p", snapshot_path));
-      // TODO: Load snapshot artifact, verify against anchor, then validate forward.
-      // This requires database-level snapshot apply support (see state_snapshot.cpp).
-      // For Phase 2, fall through to normal open_chain_database with replay.
+      auto genesis_loader = [this](){
+         return initialize_genesis_state();
+      };
+      _chain_db->open_from_snapshot( _data_dir / "blockchain", fc::path(snapshot_path), genesis_loader, GRAPHENE_CURRENT_DB_VERSION );
+      return;
    }
 
    open_chain_database();

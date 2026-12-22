@@ -94,8 +94,7 @@ int main(int argc, char** argv) {
             ("version,v", "Display version information")
             ("plugins", bpo::value<std::string>()->default_value(default_plugins),
                     "Space-separated list of plugins to activate")
-            ("ignore-api-helper-indexes-warning", "Do not exit if api_helper_indexes plugin is not enabled."),
-            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)");
+            ("ignore-api-helper-indexes-warning", "Do not exit if api_helper_indexes plugin is not enabled.");
 
       auto sharable_options = std::make_shared<bpo::variables_map>();
       auto& options = *sharable_options;
@@ -104,6 +103,15 @@ int main(int argc, char** argv) {
       bpo::options_description cfg;
       node->set_program_options(cli, cfg);
       cfg_options.add(cfg);
+
+      // Add state-snapshot and enable-pruning options to app_options
+      app_options.add_options()
+            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)");
+
+      cli.add_options()
+            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)");
 
       cfg_options.add_options()
             ("plugins", bpo::value<std::string>()->default_value(default_plugins),

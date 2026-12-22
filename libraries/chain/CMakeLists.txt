@@ -62,6 +62,8 @@ add_library( graphene_chain
              custom_authority_evaluator.cpp
              buyback.cpp
              anchor_evaluator.cpp
+             state_snapshot.cpp
+             background_validate.cpp
 
              account_object.cpp
              asset_object.cpp

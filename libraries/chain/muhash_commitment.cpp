@@ -110,8 +110,8 @@ void chacha20_encrypt_zeros(const uint8_t key[32], const uint8_t nonce[12],
 
 boost::multiprecision::cpp_int muhash_commitment::expand_element(
     const fc::sha256& leaf) const {
-    // SHA512_256(leaf): SHA-512 digest, first 256 bits used as key.
-    // Documented interpretation so the Python reference matches exactly.
+    // sha512_trunc256(leaf): first 32 bytes of SHA-512, per BSIP §3.1.
+    // This is not the FIPS 180-4 SHA-512/256 function.
     fc::sha512::encoder enc;
     enc.write((const char*)leaf.data(), 32);
     fc::sha512 full = enc.result();

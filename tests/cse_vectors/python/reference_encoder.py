@@ -12,8 +12,8 @@ nonce/counter interpretation differences).
 Byte-for-byte compatibility rules (must match C++ exactly):
   * leaf  = SHA256("BTS/CSE/1" || u8 space || u8 type || u64 instance(LE)
                    || canonical_body)
-  * element = ChaCha20_expand(SHA512_256(leaf)) mod p
-             SHA512_256 = SHA-512 digest, first 32 bytes used as ChaCha20 key
+  * element = ChaCha20_expand(sha512_trunc256(leaf)) mod p
+             sha512_trunc256 = first 32 bytes of SHA-512 (NOT FIPS SHA-512/256)
              ChaCha20 (RFC 8439): 32-byte key, counter = 0, 12-byte nonce
              (all zeros), encrypt 384 zero bytes -> 384-byte keystream,
              big-endian integer mod p.
@@ -36,8 +36,8 @@ def sha256(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()
 
 
-def sha512_256_key(data: bytes) -> bytes:
-    # Documented interpretation: SHA-512, first 256 bits (32 bytes).
+def sha512_trunc256_key(data: bytes) -> bytes:
+    # First 32 bytes of SHA-512, per BSIP 3.1. Not FIPS SHA-512/256.
     return hashlib.sha512(data).digest()[:32]
 
 
@@ -112,7 +112,7 @@ def chacha20_expand(key: bytes, nbytes: int = ELEMENT_BYTES) -> bytes:
 
 
 def expand_element(leaf: bytes) -> int:
-    key = sha512_256_key(leaf)
+    key = sha512_trunc256_key(leaf)
     keystream = chacha20_expand(key)
     return int.from_bytes(keystream, "big") % MODULUS
 

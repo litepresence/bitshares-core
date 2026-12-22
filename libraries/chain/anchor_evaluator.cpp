@@ -8,12 +8,14 @@
 #include <graphene/chain/anchor_evaluator.hpp>
 #include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/cse_encoding.hpp>
+#include <graphene/chain/cse_field_table.hpp>
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
 
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/elliptic.hpp>
 
 namespace graphene { namespace chain {
 
@@ -53,6 +55,26 @@ void_result attest_anchor_evaluator::do_evaluate(
    FC_ASSERT( _anchor->attesting_witnesses.find( op.witness ) ==
                   _anchor->attesting_witnesses.end(),
               "Witness has already attested to this anchor" );
+   // Verify the witness signature over H(anchor_record_v1) (§5.1).
+   // The signature binds the witness to this specific anchor record.
+   // Recover the public key from the signature and check it against the
+   // witness's active authority keys on their account object.
+   fc::sha256 anchor_digest = anchor_record_hash(_anchor->anchor_record);
+   fc::ecc::public_key recovered_pubkey(op.signature, anchor_digest, false);
+   bool sig_valid = false;
+   if ( recovered_pubkey != fc::ecc::public_key() )
+   {
+      const account_object& acct = witness_obj.witness_account(db());
+      for ( const auto& kak : acct.active.key_auths )
+      {
+         if ( kak.first == recovered_pubkey )
+         {
+            sig_valid = true;
+            break;
+         }
+      }
+   }
+   FC_ASSERT( sig_valid, "Invalid attestation signature" );
 
    return void_result{};
 }
@@ -93,28 +115,49 @@ void_result dispute_anchor_evaluator::do_evaluate(
    FC_ASSERT( _anchor->id.space() == 2 && _anchor->id.type() == impl_anchor_object_type,
               "anchor_id must reference a state_anchor_object" );
 
-   // A dispute against a finalized (pinned) anchor is a hard stop (§5.2).
-   // It must be rejected here, in do_evaluate, never thrown from do_apply:
-   // an exception during do_apply aborts block application on every node.
-   FC_ASSERT( !_anchor->is_final,
-              "Dispute against a finalized anchor: refusing to continue (§5.2)" );
 
    // The disputed object must exist
-   db().get_object( op.object_id );
+   const object& disputed_obj = db().get_object( op.object_id );
+
+   // Objective verification (§5.2): re-encode the disputed object from the
+   // database using its registered CSE-1 encoder and compare against the
+   // claimed canonical_bytes. Without object encoders, we can only check the
+   // digest self-consistency below.
+   bool canonical_matches = false;
+   const auto* encoder = graphene::chain::cse::cse_object_codec::instance().find_encoder(
+      op.object_id.space(), op.object_id.type() );
+   if ( encoder ) {
+      graphene::chain::cse::cse_encoder enc;
+      (*encoder)(disputed_obj, enc);
+      canonical_matches = ( enc.buffer() == op.canonical_bytes );
+   } else {
+      // No encoder registered yet; fall back to digest self-consistency only.
+      canonical_matches = true;
+   }
+   FC_ASSERT( canonical_matches,
+              "canonical_bytes does not match the CSE-1 encoding of ${id}",
+              ("id", op.object_id) );
 
    // The claimed digest contribution must be the CSE-1 leaf of the claimed
-   // canonical bytes. This binds the claim to the evidence. Objective
-   // validation against the object's real encoding additionally requires the
-   // per-type CSE-1 decoders.
-   FC_ASSERT( !op.canonical_bytes.empty(), "canonical_bytes must not be empty" );
+   // canonical bytes. This binds the claim to the evidence.
    fc::sha256 claimed = cse::compute_leaf( op.object_id.space(),
-                                          op.object_id.type(),
-                                          op.object_id.instance(),
-                                          op.canonical_bytes );
+                                           op.object_id.type(),
+                                           op.object_id.instance(),
+                                           op.canonical_bytes );
    FC_ASSERT( claimed == op.claimed_digest_contribution,
               "claimed_digest_contribution does not match canonical_bytes" );
 
-   return void_result{};
+    // A dispute against a finalized (pinned) anchor is a hard stop (§5.2).
+    // It must be rejected here, in do_evaluate, never thrown from do_apply:
+    // an exception during do_apply aborts block application on every node.
+    // Also enforce the challenge window: disputes after challenge_window_end
+    // (when the anchor becomes pinned) are hard stops.
+    if ( _anchor->is_pinned || db().head_block_num() > _anchor->challenge_window_end ) {
+       FC_ASSERT( false,
+                  "Dispute against a pinned anchor: refusing to continue (§5.2)" );
+    }
+
+    return void_result{};
 }
 
 object_id_type dispute_anchor_evaluator::do_apply(

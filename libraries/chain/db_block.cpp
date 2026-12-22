@@ -37,6 +37,7 @@
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/evaluator.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
+#include <graphene/chain/anchor_object.hpp>
 
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/anchor.hpp>
@@ -514,16 +515,7 @@ signed_block database::_generate_block(
         get_dynamic_global_properties().next_maintenance_time <= when )
    {
       protocol::extensions_type exts;
-      protocol::anchor_record_v1 record;
-      record.cse_version = 1;
-      record.anchor_version = 1;
-      record.anchor_height = head_block_num() + 1;
-      record.anchor_block_id = fc::ripemd160( head_block_id() );
-      record.state_muhash = fc::sha256();
-      record.state_mmr_root = fc::sha256();
-      record.object_count = 0;
-      record.prev_anchor_hash = fc::sha256();
-      record.attestation_height = 0;
+      protocol::anchor_record_v1 record = make_anchor_record(*this);
       exts.insert( record );
       pending_block.extensions = exts;
    }

@@ -1622,17 +1622,55 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 
 namespace graphene { namespace chain {
 
-// Compute the MMR root over the canonical state at annual pins (§4.2).
-//
-// The MMR is over the same CSE-1 leaves as the MuHash digest. Those leaves
-// need the per-type field encoders (§2.3 rule 1), which do not exist yet.
-// A root over placeholder hashes would look like a state commitment while
-// committing to nothing, so the field stays absent (zero) until the encoders
-// land. An absent field is defined by the spec; a wrong one is not.
-static fc::sha256 compute_state_mmr_root(database& db)
-{
+// ---------------------------------------------------------------------------
+// MMR root (Phase 4 placeholder - returns zero until CSE-1 encoders produce
+// real leaves; an absent field is spec-defined, a wrong one is not).
+// ---------------------------------------------------------------------------
+static fc::sha256 compute_state_mmr_root(database& db) {
    (void)db;
    return fc::sha256();
+}
+
+// Compute H(anchor_record_v1) for anchor chaining (§4.3, P1-8).
+// Domain-separated hash of the serialized anchor record.
+fc::sha256 anchor_record_hash(const protocol::anchor_record_v1& record) {
+   fc::sha256::encoder enc;
+   enc.write("BTS/ANCHOR/1", 12);
+   enc.write((const char*)&record.cse_version, 1);
+   enc.write((const char*)&record.anchor_version, 1);
+   enc.write((const char*)&record.anchor_height, 4);
+   enc.write((const char*)&record.anchor_block_id, sizeof(fc::ripemd160));
+   enc.write(record.state_muhash.data(), record.state_muhash.data_size());
+   enc.write(record.state_mmr_root.data(), record.state_mmr_root.data_size());
+   enc.write((const char*)&record.object_count, 8);
+   enc.write(record.prev_anchor_hash.data(), record.prev_anchor_hash.data_size());
+   enc.write((const char*)&record.attestation_height, 4);
+   return enc.result();
+}
+
+// Build a single authoritative anchor_record_v1 from chain state (§4.3).
+// Used by both block production (db_block.cpp) and maintenance (emit_state_anchor).
+protocol::anchor_record_v1 make_anchor_record(database& db) {
+   protocol::anchor_record_v1 record;
+   record.cse_version = 1;
+   record.anchor_version = 1;
+   record.anchor_height = db.head_block_num();
+   record.anchor_block_id = fc::ripemd160( db.head_block_id() );
+   record.state_muhash = fc::sha256(); // zero until CSE-1 object encoders produce a real digest
+   record.state_mmr_root = compute_state_mmr_root(db);
+   record.object_count = 0; // will be populated when object encoders are wired
+   record.attestation_height = 0; // set when 2/3 attestations collected
+
+   // Chain to the previous anchor (§4.3, P1-8).
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   if ( !anchor_idx.indices().empty() ) {
+      auto itr = anchor_idx.indices().rbegin();
+      record.prev_anchor_hash = anchor_record_hash(itr->anchor_record);
+   } else {
+      record.prev_anchor_hash = fc::sha256();
+   }
+
+   return record;
 }
 
 void database::emit_state_anchor()
@@ -1641,44 +1679,29 @@ void database::emit_state_anchor()
    FC_ASSERT( HARDFORK_ANCHOR_PASSED( head_block_time() ),
               "State anchor emission requires Phase 1 hardfork" );
 
-   // Find the most recent anchor to chain from
-   const auto& anchor_idx = get_index_type< anchor_index >();
-   const state_anchor_object* prev_anchor = nullptr;
-   if ( !anchor_idx.indices().empty() )
-   {
-      // Get the latest anchor by creation height
-      auto itr = anchor_idx.indices().rbegin();
-      prev_anchor = &(*itr);
-   }
+   // Build the anchor record using the shared builder (§4.3, P1-7).
+   // This ensures block production and maintenance produce identical records.
+   protocol::anchor_record_v1 record = make_anchor_record(*this);
 
-   // Compute state digest using Phase 0 CSE-1 + MuHash encoder
-   // TODO: wire in actual CSE-1 state encoding once object encoders are implemented
-   // For Phase 1, anchor record carries header ID + height; state hash computation
-   // is connected via cse_encoding/muhash_commitment from Phase 0.
-   fc::sha256 state_digest; // zero hash until object encoders are wired
+   // Snapshot the active witness schedule at anchor_height for the 2/3
+   // attestation threshold check (§5.1, P1-6).
+   const auto& wits = get_index_type< witness_index >().indices();
+   flat_set<witness_id_type> active_witnesses;
+   for ( const auto& w : wits )
+      active_witnesses.insert( w.get_id() );
 
-   // Create the anchor record (§4.3)
-   protocol::anchor_record_v1 record;
-   record.cse_version = 1;
-   record.anchor_version = 1;
-   record.anchor_height = head_block_num();
-   record.anchor_block_id = fc::ripemd160( head_block_id() );
-   record.state_muhash = state_digest;
-   
-   // Phase 4: Publish MMR root at annual pins (§4.2)
-   // compute_state_mmr_root internally checks for annual pin using head_block_time()
-   // and returns zero hash if not an annual pin
-   record.state_mmr_root = compute_state_mmr_root(*this);
-   
-   record.object_count = 0; // will be populated when object encoders are wired
-   record.prev_anchor_hash = prev_anchor ? prev_anchor->anchor_record.state_muhash : fc::sha256();
-   record.attestation_height = 0; // set when 2/3 attestations collected
+   // Challenge window: anchor is provisional for ANCHOR_CHALLENGE_WINDOW
+   // blocks after creation (§5.2, P1-3).
+   uint32_t challenge_end = head_block_num() + ANCHOR_CHALLENGE_WINDOW;
 
    // Create the anchor object (§4.3)
    create< state_anchor_object >( [&]( state_anchor_object& a ) {
       a.anchor_record = record;
       a.attesting_witnesses.clear();
+      a.active_witnesses = active_witnesses;
       a.is_final = false;
+      a.is_pinned = false;
+      a.challenge_window_end = challenge_end;
       a.creation_height = head_block_num();
    });
 }

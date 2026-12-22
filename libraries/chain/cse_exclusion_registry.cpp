@@ -50,6 +50,76 @@ exclusion_registry::exclusion_registry() : _version(current_version) {
     // 1.8 call_order: no non-consensus fields (collateral, debt, etc. are
     // consensus state).
 
+    // 1.12 withdraw_permission: period_start_time and claimed_this_period are
+    // cached values updated only after withdrawal operations.
+    _by_type[pack_key(1, 12, 0)].push_back("period_start_time");
+    _by_type[pack_key(1, 12, 0)].push_back("claimed_this_period");
+
+    // 1.10 proposal: fail_reason is set during processing, not consensus state.
+    _by_type[pack_key(1, 10, 0)].push_back("fail_reason");
+
+    // 1.22 credit_deal: offer_owner and debt_asset are redundant, derivable
+    // from offer_id.
+    _by_type[pack_key(1, 22, 0)].push_back("offer_owner");
+    _by_type[pack_key(1, 22, 0)].push_back("debt_asset");
+
+    // 2.6 account_statistics: many fields are cached, maintenance-maintained,
+    // or GUI-tracking values.
+    _by_type[pack_key(2, 6, 0)].push_back("name");
+    _by_type[pack_key(2, 6, 0)].push_back("total_core_in_orders");
+    _by_type[pack_key(2, 6, 0)].push_back("core_in_balance");
+    _by_type[pack_key(2, 6, 0)].push_back("has_cashback_vb");
+    _by_type[pack_key(2, 6, 0)].push_back("is_voting");
+    _by_type[pack_key(2, 6, 0)].push_back("vp_all");
+    _by_type[pack_key(2, 6, 0)].push_back("vp_active");
+    _by_type[pack_key(2, 6, 0)].push_back("vp_committee");
+    _by_type[pack_key(2, 6, 0)].push_back("vp_witness");
+    _by_type[pack_key(2, 6, 0)].push_back("vp_worker");
+    _by_type[pack_key(2, 6, 0)].push_back("vote_tally_time");
+    _by_type[pack_key(2, 6, 0)].push_back("pending_fees");
+    _by_type[pack_key(2, 6, 0)].push_back("pending_vested_fees");
+
+    // 2.4 asset_bitasset_data: median/current feeds and derived values are
+    // recomputed during maintenance.
+    _by_type[pack_key(2, 4, 0)].push_back("median_feed");
+    _by_type[pack_key(2, 4, 0)].push_back("current_feed");
+    _by_type[pack_key(2, 4, 0)].push_back("current_feed_publication_time");
+    _by_type[pack_key(2, 4, 0)].push_back("current_maintenance_collateralization");
+    _by_type[pack_key(2, 4, 0)].push_back("current_initial_collateralization");
+    _by_type[pack_key(2, 4, 0)].push_back("force_settled_volume");
+    _by_type[pack_key(2, 4, 0)].push_back("asset_cer_updated");
+    _by_type[pack_key(2, 4, 0)].push_back("feed_cer_updated");
+
+    // 2.12 witness_schedule: current_shuffled_witnesses is recomputed at
+    // maintenance boundaries.
+    _by_type[pack_key(2, 12, 0)].push_back("current_shuffled_witnesses");
+
+    // 2.13 budget_record: all fields are interval-derived.
+    _by_type[pack_key(2, 13, 0)].push_back("time_since_last_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("from_initial_reserve");
+    _by_type[pack_key(2, 13, 0)].push_back("from_accumulated_fees");
+    _by_type[pack_key(2, 13, 0)].push_back("from_unused_witness_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("requested_witness_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("total_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("witness_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("worker_budget");
+    _by_type[pack_key(2, 13, 0)].push_back("leftover_worker_funds");
+    _by_type[pack_key(2, 13, 0)].push_back("supply_delta");
+
+    // 1.2 account: whitelisted/blacklisted accounts are GUI tracking.
+    _by_type[pack_key(1, 2, 0)].push_back("whitelisted_accounts");
+    _by_type[pack_key(1, 2, 0)].push_back("blacklisted_accounts");
+
+    // 1.6 witness: url is a UI field.
+    _by_type[pack_key(1, 6, 0)].push_back("url");
+
+    // 1.5 committee_member: url is a UI field.
+    _by_type[pack_key(1, 5, 0)].push_back("url");
+
+    // 1.14 worker: name and url are UI fields.
+    _by_type[pack_key(1, 14, 0)].push_back("name");
+    _by_type[pack_key(1, 14, 0)].push_back("url");
+
     // NOTE: The full per-field list must be completed by auditing each
     // include-set object struct (see BSIP §2.1 include set). A field marked
     // here but not present in a struct is harmlessly ignored. A consensus

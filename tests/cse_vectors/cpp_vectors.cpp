@@ -16,6 +16,8 @@
 #include <graphene/chain/cse_encoding.hpp>
 #include <graphene/chain/cse_exclusion_registry.hpp>
 #include <graphene/chain/muhash_commitment.hpp>
+#include <graphene/chain/cse_field_table.hpp>
+#include <graphene/chain/cse_protocol_encoders.hpp>
 
 #include <cassert>
 #include <cstdio>
@@ -199,6 +201,36 @@ int main() {
                                  static_cast<char>(0xff),
                                  static_cast<char>(0xff)};
     check(e2.buffer() == neg_one, "write_i64(-1) is 0xff x8 (two's complement)");
+
+    // --- exclusion registry completeness spot checks ---
+    check(reg.is_excluded(1, 12, 0, "period_start_time"),
+          "withdraw_permission.period_start_time excluded");
+    check(reg.is_excluded(1, 12, 0, "claimed_this_period"),
+          "withdraw_permission.claimed_this_period excluded");
+    check(reg.is_excluded(1, 10, 0, "fail_reason"),
+          "proposal.fail_reason excluded");
+    check(reg.is_excluded(1, 22, 0, "offer_owner"),
+          "credit_deal.offer_owner excluded");
+    check(reg.is_excluded(2, 6, 0, "vp_all"),
+          "account_statistics.vp_all excluded");
+    check(reg.is_excluded(2, 4, 0, "median_feed"),
+          "asset_bitasset_data.median_feed excluded");
+    check(reg.is_excluded(2, 13, 0, "total_budget"),
+          "budget_record.total_budget excluded");
+    check(!reg.is_excluded(1, 2, 0, "name"),
+          "account.name not excluded");
+    check(!reg.is_excluded(1, 3, 0, "symbol"),
+          "asset.symbol not excluded");
+
+    // --- CSE encoder registration ---
+    using namespace graphene::chain::cse;
+    cse_object_codec codec;
+    register_protocol_encoders(codec);
+    register_implementation_encoders(codec);
+    check(codec.registry_complete(),
+          "all CSE include-set encoders registered");
+    check(codec.missing_types().empty(),
+          "no missing CSE encoder types");
 
     if (failures == 0) {
         std::printf("\nAll CSE-1 / MuHash tests passed.\n");

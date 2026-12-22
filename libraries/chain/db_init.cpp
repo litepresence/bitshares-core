@@ -24,6 +24,9 @@
 
 #include <graphene/chain/database.hpp>
 
+#include <graphene/chain/cse_field_table.hpp>
+#include <graphene/chain/cse_protocol_encoders.hpp>
+
 #include <graphene/chain/anchor_evaluator.hpp>
 #include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/account_object.hpp>
@@ -204,6 +207,10 @@ void database::initialize_indexes()
    add_index< primary_index< simple_index< fba_accumulator_object       > > >();
    add_index< primary_index<credit_deal_summary_index                     > >();
    add_index< primary_index<anchor_index                                  > >();
+
+   // Register CSE-1 object encoders (§2.3 rule 1)
+   graphene::chain::cse::register_protocol_encoders(graphene::chain::cse::cse_object_codec::instance());
+   graphene::chain::cse::register_implementation_encoders(graphene::chain::cse::cse_object_codec::instance());
 }
 
 } }

@@ -64,6 +64,8 @@ add_library( graphene_chain
              anchor_evaluator.cpp
              state_snapshot.cpp
              background_validate.cpp
+             pruning_policy.cpp
+             prune_database.cpp
 
              account_object.cpp
              asset_object.cpp

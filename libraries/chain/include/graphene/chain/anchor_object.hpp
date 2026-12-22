@@ -69,6 +69,7 @@ namespace graphene { namespace chain {
 
 MAP_OBJECT_ID_TO_TYPE(graphene::chain::state_anchor_object)
 
-FC_REFLECT_TYPENAME( graphene::chain::state_anchor_object )
+FC_REFLECT( graphene::chain::state_anchor_object,
+            (anchor_record)(attesting_witnesses)(is_final)(creation_height) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::state_anchor_object )

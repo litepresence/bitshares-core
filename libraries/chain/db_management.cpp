@@ -25,6 +25,7 @@
 #include <graphene/chain/database.hpp>
 
 #include <graphene/chain/chain_property_object.hpp>
+#include <graphene/chain/prune_database.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
@@ -273,6 +274,32 @@ void database::close(bool rewinding)
    _fork_db.reset();
 
    _opened = false;
+
+   ilog( "Database closed" );
+}
+
+void database::enable_pruning()
+{
+   _enable_pruning = true;
+   ilog( "Pruning enabled (opt-in, Phase 3)" );
+}
+
+void database::prune_database()
+{
+   // Phase 3: prune below pinned anchors (§7)
+   // Opt-in per operator, never mandatory.
+   if ( !_enable_pruning )
+      return;
+
+   // Prune block_log and undo below the oldest trusted pin
+   // uint64_t pruned = cse::prune_block_log_and_undo(oldest_trusted_pin);
+   // (void)pruned;
+
+   // Prune history-only object types below retention horizon
+   // uint64_t pruned_hist = cse::prune_history_objects(retention_horizon);
+   // (void)pruned_hist;
+
+   ilog( "Prune database: Phase 3 hooks in place, object encoders pending" );
 }
 
 } }

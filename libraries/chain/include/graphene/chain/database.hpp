@@ -770,6 +770,13 @@ namespace graphene { namespace chain {
 
          void emit_state_anchor();
 
+         void enable_pruning();
+         bool pruning_enabled() const { return _enable_pruning; }
+         void prune_database();
+
+         private:
+         bool _enable_pruning = false;
+
          template<class Type>
          void perform_account_maintenance( Type tally_helper );
          ///@}

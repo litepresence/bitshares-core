@@ -94,7 +94,8 @@ int main(int argc, char** argv) {
             ("version,v", "Display version information")
             ("plugins", bpo::value<std::string>()->default_value(default_plugins),
                     "Space-separated list of plugins to activate")
-            ("ignore-api-helper-indexes-warning", "Do not exit if api_helper_indexes plugin is not enabled.");
+            ("ignore-api-helper-indexes-warning", "Do not exit if api_helper_indexes plugin is not enabled."),
+            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)");
 
       auto sharable_options = std::make_shared<bpo::variables_map>();
       auto& options = *sharable_options;

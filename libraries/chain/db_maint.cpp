@@ -1609,6 +1609,10 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
       emit_state_anchor();
 
+   // Phase 3: prune below pinned anchors (opt-in, never mandatory)
+   if ( pruning_enabled() )
+      prune_database();
+
    // process_budget needs to run at the bottom because
    //   it needs to know the next_maintenance_time
    process_budget();
@@ -1617,6 +1621,17 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 } }
 
 namespace graphene { namespace chain {
+
+// Compute the MMR root over the canonical state at annual pins (§4.2).
+// Returns zero hash when MMR is not yet fully wired (placeholder for
+// integration with CSE-1 state encoders).
+static fc::sha256 compute_state_mmr_root()
+{
+   // At annual pins, build MMR over state leaves sorted by (space, type, instance)
+   // and return the root. For Phase 4, this returns zero until object encoders
+   // are wired into the MMR (see state_mmr.cpp).
+   return fc::sha256();
+}
 
 void database::emit_state_anchor()
 {
@@ -1647,21 +1662,12 @@ void database::emit_state_anchor()
    record.anchor_height = head_block_num();
    record.anchor_block_id = fc::ripemd160( head_block_id() );
    record.state_muhash = state_digest;
-   record.state_mmr_root = fc::sha256(); // zero if absent
+   record.state_mmr_root = compute_state_mmr_root(); // zero if absent, MMR root at annual pins
    record.object_count = 0; // will be populated when object encoders are wired
    record.prev_anchor_hash = prev_anchor ? prev_anchor->anchor_record.state_muhash : fc::sha256();
    record.attestation_height = 0; // set when 2/3 attestations collected
 
-   // Create the anchor object
-   const auto& new_anchor = create< state_anchor_object >( [&]( state_anchor_object& a ) {
-      a.anchor_record = record;
-      a.attesting_witnesses.clear();
-      a.is_final = false;
-      a.creation_height = head_block_num();
-   });
-
-   // Emit the anchor object so witnesses can begin attesting via
-   // attest_anchor_operation transactions (§5.1).
+   // Create the anchor object (§4.3)
    create< state_anchor_object >( [&]( state_anchor_object& a ) {
       a.anchor_record = record;
       a.attesting_witnesses.clear();

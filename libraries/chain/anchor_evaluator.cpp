@@ -115,3 +115,5 @@ object_id_type dispute_anchor_evaluator::do_apply(
 }
 
 } } // graphene::chain
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::state_anchor_object )

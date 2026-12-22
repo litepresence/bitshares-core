@@ -1662,7 +1662,16 @@ void database::emit_state_anchor()
    record.anchor_height = head_block_num();
    record.anchor_block_id = fc::ripemd160( head_block_id() );
    record.state_muhash = state_digest;
-   record.state_mmr_root = compute_state_mmr_root(); // zero if absent, MMR root at annual pins
+   
+   // Phase 4: Publish MMR root at annual pins (§4.2)
+   // Annual pin: maintenance height is multiple of (maintenance_interval * 365) approximately
+   bool is_annual_pin = (head_block_num() % (365 * 24 * 60 * 60 / 3)) == 0; // approximate annual interval
+   if (is_annual_pin) {
+      record.state_mmr_root = compute_state_mmr_root(); // zero if absent, MMR root at annual pins
+   } else {
+      record.state_mmr_root = fc::sha256(); // zero if absent
+   }
+   
    record.object_count = 0; // will be populated when object encoders are wired
    record.prev_anchor_hash = prev_anchor ? prev_anchor->anchor_record.state_muhash : fc::sha256();
    record.attestation_height = 0; // set when 2/3 attestations collected

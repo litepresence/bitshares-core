@@ -25,6 +25,7 @@
 
 #include <graphene/protocol/ext.hpp>
 #include <graphene/protocol/types.hpp>
+#include <graphene/protocol/anchor.hpp>
 
 #include <fc/thread/future.hpp>
 
@@ -144,7 +145,7 @@ namespace graphene { namespace protocol {
     *  always add new types to a static_variant without breaking backward
     *  compatibility.
     */
-   using future_extensions = static_variant<void_t>;
+   using future_extensions = static_variant<void_t, anchor_record_v1>;
 
    /**
     *  A flat_set is used to make sure that only one extension of

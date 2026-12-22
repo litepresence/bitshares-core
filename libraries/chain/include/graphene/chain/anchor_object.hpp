@@ -1,0 +1,74 @@
+/*
+ * Copyright (c) 2026 Prunable Witness Nodes project
+ * MIT License
+ *
+ * Anchor chain objects for Prunable Witness Nodes (§5 of BSIP).
+ *
+ * state_anchor_object aggregates witness attestations over an anchor record.
+ * Once at least 2/3 of the active witness schedule at anchor_height has
+ * signed, the anchor is considered final (§5.1).
+ */
+
+#pragma once
+
+#include <graphene/protocol/anchor.hpp>
+#include <graphene/protocol/operations.hpp>
+
+#include <fc/container/flat.hpp>
+
+#include <graphene/db/generic_index.hpp>
+#include <graphene/chain/types.hpp>
+
+#include <boost/multi_index/composite_key.hpp>
+
+namespace graphene { namespace chain {
+
+   using namespace graphene::db;
+
+   /**
+    * @class state_anchor_object
+    * @ingroup object
+    * @ingroup implementation
+    *
+    * Aggregates witness attestations over an anchor record. An anchor is
+    * final once 2/3 of the active witness schedule at anchor_height has
+    * signed (§5.1).
+    */
+   class state_anchor_object : public abstract_object<state_anchor_object, implementation_ids, impl_anchor_object_type>
+   {
+      public:
+         // The anchor record itself (§4.3)
+         protocol::anchor_record_v1   anchor_record;
+
+         // Set of witness account IDs that have attested to this anchor
+         flat_set<account_id_type>    attesting_witnesses;
+
+         // Whether the anchor has reached 2/3 attestation threshold
+         bool                         is_final = false;
+
+         // Height at which the anchor was created (maintenance boundary)
+         uint32_t                     creation_height = 0;
+   };
+
+   struct by_anchor_height;
+
+   using anchor_multi_index_type = multi_index_container<
+      state_anchor_object,
+      indexed_by<
+         ordered_unique< tag<by_id>,
+            member<object, object_id_type, &object::id>
+         >,
+         ordered_unique< tag<by_anchor_height>,
+            member<state_anchor_object, uint32_t, &state_anchor_object::creation_height>
+         >
+      >
+   >;
+   using anchor_index = generic_index<state_anchor_object, anchor_multi_index_type>;
+
+} } // graphene::chain
+
+MAP_OBJECT_ID_TO_TYPE(graphene::chain::state_anchor_object)
+
+FC_REFLECT_TYPENAME( graphene::chain::state_anchor_object )
+
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::state_anchor_object )

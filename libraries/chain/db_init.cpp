@@ -24,6 +24,8 @@
 
 #include <graphene/chain/database.hpp>
 
+#include <graphene/chain/anchor_evaluator.hpp>
+#include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
 #include <graphene/chain/balance_object.hpp>
@@ -149,6 +151,8 @@ void database::initialize_evaluators()
    register_evaluator<credit_offer_accept_evaluator>();
    register_evaluator<credit_deal_repay_evaluator>();
    register_evaluator<credit_deal_update_evaluator>();
+   register_evaluator<attest_anchor_evaluator>();
+   register_evaluator<dispute_anchor_evaluator>();
 }
 
 void database::initialize_indexes()
@@ -199,6 +203,7 @@ void database::initialize_indexes()
    add_index< primary_index<collateral_bid_index                          > >();
    add_index< primary_index< simple_index< fba_accumulator_object       > > >();
    add_index< primary_index<credit_deal_summary_index                     > >();
+   add_index< primary_index<anchor_index                                  > >();
 }
 
 } }

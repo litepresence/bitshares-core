@@ -1,0 +1,6 @@
+// Phase 1 hardfork: Prunable Witness Nodes anchor mechanism
+// Anchor record in block_header.extensions, attestations, challenge window
+#ifndef HARDFORK_ANCHOR_TIME
+#define HARDFORK_ANCHOR_TIME (fc::time_point_sec( 1893456000 )) // Saturday, August 29, 2030 00:00:00 UTC
+#define HARDFORK_ANCHOR_PASSED(now) (now >= HARDFORK_ANCHOR_TIME)
+#endif

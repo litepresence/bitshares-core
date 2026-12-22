@@ -25,8 +25,11 @@
 #include <fc/uint128.hpp>
 
 #include <graphene/protocol/market.hpp>
+#include <graphene/protocol/anchor.hpp>
 
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/anchor_object.hpp>
+#include <graphene/chain/cse_encoding.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
 
@@ -1602,9 +1605,69 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    process_bitassets();
    delete_expired_custom_auths(*this);
 
+   // Phase 1: emit state anchor at maintenance boundary (§4.1, §4.3)
+   if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
+      emit_state_anchor();
+
    // process_budget needs to run at the bottom because
    //   it needs to know the next_maintenance_time
    process_budget();
 }
 
 } }
+
+namespace graphene { namespace chain {
+
+void database::emit_state_anchor()
+{
+   // Only emit after Phase 1 hardfork
+   FC_ASSERT( HARDFORK_ANCHOR_PASSED( head_block_time() ),
+              "State anchor emission requires Phase 1 hardfork" );
+
+   // Find the most recent anchor to chain from
+   const auto& anchor_idx = get_index_type< anchor_index >();
+   const state_anchor_object* prev_anchor = nullptr;
+   if ( !anchor_idx.indices().empty() )
+   {
+      // Get the latest anchor by creation height
+      auto itr = anchor_idx.indices().rbegin();
+      prev_anchor = &(*itr);
+   }
+
+   // Compute state digest using Phase 0 CSE-1 + MuHash encoder
+   // TODO: wire in actual CSE-1 state encoding once object encoders are implemented
+   // For Phase 1, anchor record carries header ID + height; state hash computation
+   // is connected via cse_encoding/muhash_commitment from Phase 0.
+   fc::sha256 state_digest; // zero hash until object encoders are wired
+
+   // Create the anchor record (§4.3)
+   protocol::anchor_record_v1 record;
+   record.cse_version = 1;
+   record.anchor_version = 1;
+   record.anchor_height = head_block_num();
+   record.anchor_block_id = fc::ripemd160( head_block_id() );
+   record.state_muhash = state_digest;
+   record.state_mmr_root = fc::sha256(); // zero if absent
+   record.object_count = 0; // will be populated when object encoders are wired
+   record.prev_anchor_hash = prev_anchor ? prev_anchor->anchor_record.state_muhash : fc::sha256();
+   record.attestation_height = 0; // set when 2/3 attestations collected
+
+   // Create the anchor object
+   const auto& new_anchor = create< state_anchor_object >( [&]( state_anchor_object& a ) {
+      a.anchor_record = record;
+      a.attesting_witnesses.clear();
+      a.is_final = false;
+      a.creation_height = head_block_num();
+   });
+
+   // Emit the anchor object so witnesses can begin attesting via
+   // attest_anchor_operation transactions (§5.1).
+   create< state_anchor_object >( [&]( state_anchor_object& a ) {
+      a.anchor_record = record;
+      a.attesting_witnesses.clear();
+      a.is_final = false;
+      a.creation_height = head_block_num();
+   });
+}
+
+} } // namespace graphene::chain

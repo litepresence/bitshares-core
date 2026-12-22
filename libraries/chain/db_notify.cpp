@@ -395,6 +395,14 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // account
    }
+   void operator()( const protocol::attest_anchor_operation& op )
+   {
+      _impacted.insert( op.witness );
+   }
+   void operator()( const protocol::dispute_anchor_operation& op )
+   {
+      _impacted.insert( op.disputing_account );
+   }
 };
 
 } // namespace detail

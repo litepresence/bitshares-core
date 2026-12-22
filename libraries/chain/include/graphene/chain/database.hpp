@@ -768,6 +768,8 @@ namespace graphene { namespace chain {
          void process_bids( const asset_bitasset_data_object& bad );
          void process_bitassets();
 
+         void emit_state_anchor();
+
          template<class Type>
          void perform_account_maintenance( Type tally_helper );
          ///@}

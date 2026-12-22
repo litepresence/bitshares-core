@@ -44,6 +44,7 @@
 #include <graphene/protocol/withdraw_permission.hpp>
 #include <graphene/protocol/witness.hpp>
 #include <graphene/protocol/worker.hpp>
+#include <graphene/protocol/anchor_ops.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -130,7 +131,9 @@ namespace graphene { namespace protocol {
             /* 74 */ credit_deal_expired_operation,   // VIRTUAL
             /* 75 */ liquidity_pool_update_operation,
             /* 76 */ credit_deal_update_operation,
-            /* 77 */ limit_order_update_operation
+            /* 77 */ limit_order_update_operation,
+            /* 78 */ attest_anchor_operation,
+            /* 79 */ dispute_anchor_operation
          >;
 
    /**

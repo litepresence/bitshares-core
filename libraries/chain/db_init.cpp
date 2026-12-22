@@ -25,6 +25,8 @@
 #include <graphene/chain/database.hpp>
 
 #include <graphene/chain/cse_field_table.hpp>
+#include <graphene/chain/cse_object_decoder.hpp>
+#include <graphene/chain/cse_protocol_decoders.hpp>
 #include <graphene/chain/cse_protocol_encoders.hpp>
 
 #include <graphene/chain/anchor_evaluator.hpp>
@@ -210,6 +212,9 @@ void database::initialize_indexes()
 
    // Register CSE-1 object encoders (§2.3 rule 1)
    graphene::chain::cse::register_protocol_encoders(graphene::chain::cse::cse_object_codec::instance());
+   graphene::chain::cse::register_implementation_encoders(graphene::chain::cse::cse_object_codec::instance());
+   // Register CSE-1 object decoders (§2.3 rule 1)
+   graphene::chain::cse::register_protocol_decoders(graphene::chain::cse::cse_object_decoder_registry::instance());
    graphene::chain::cse::register_implementation_encoders(graphene::chain::cse::cse_object_codec::instance());
 }
 

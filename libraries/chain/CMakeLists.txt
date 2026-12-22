@@ -34,6 +34,8 @@ add_library( graphene_chain
              cse_exclusion_registry.cpp
              muhash_commitment.cpp
              cse_object_codec.cpp
+             cse_object_decoder.cpp
+             cse_protocol_decoders.cpp
              cse_protocol_encoders.cpp
              fork_database.cpp
 

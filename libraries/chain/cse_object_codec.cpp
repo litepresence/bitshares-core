@@ -39,13 +39,17 @@ void cse_object_codec::register_encoder(uint8_t space, uint8_t type,
                                          cse_field_table table) {
    std::lock_guard<std::mutex> lock(_mutex);
    uint64_t key = ((uint64_t)space << 8) | type;
-   if (_encoders.find(key) != _encoders.end()) {
-      FC_THROW_EXCEPTION(fc::assert_exception,
-                         "CSE encoder already registered for ${s}.${t}",
-                         ("s", space)("t", type));
+   auto it = _encoders.find(key);
+   if (it != _encoders.end()) {
+      // Already registered - update silently
+      it->second = std::move(encoder);
+      _tables[key] = std::move(table);
+      // Rebuild ordered list
+      _tables_ordered.clear();
+      for (const auto& kv : _tables)
+         _tables_ordered.push_back(kv.second);
+      return;
    }
-   table.space = space;
-   table.type = type;
    _encoders[key] = std::move(encoder);
    _tables[key] = std::move(table);
    _tables_ordered.push_back(_tables[key]);

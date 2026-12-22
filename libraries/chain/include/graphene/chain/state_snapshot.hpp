@@ -20,7 +20,11 @@
 
 #include <graphene/chain/snapshot_format.hpp>
 
-namespace graphene { namespace chain { namespace cse {
+namespace graphene { namespace chain {
+
+class database;
+
+namespace cse {
 
 using verified_snapshot = ::graphene::chain::cse::verified_snapshot;
 

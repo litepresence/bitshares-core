@@ -38,9 +38,9 @@ void cse_object_decoder_registry::register_decoder(uint8_t space, uint8_t type,
    std::lock_guard<std::mutex> lock(_mutex);
    uint64_t key = ((uint64_t)space << 8) | type;
    if (_decoders.find(key) != _decoders.end()) {
-      FC_THROW_EXCEPTION(fc::assert_exception,
-                         "CSE decoder already registered for ${s}.${t}",
-                         ("s", space)("t", type));
+      // Already registered - update silently
+      _decoders[key] = std::move(decoder);
+      return;
    }
    _decoders[key] = std::move(decoder);
 }

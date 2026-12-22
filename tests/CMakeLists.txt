@@ -58,4 +58,8 @@ target_link_libraries( state_mmr_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
 add_executable( snapshot_format_test cse_vectors/snapshot_vectors.cpp )
 target_link_libraries( snapshot_format_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
 
+add_test( NAME cse_vectors COMMAND cse_vectors_test )
+add_test( NAME state_mmr COMMAND state_mmr_test )
+add_test( NAME snapshot_format COMMAND snapshot_format_test )
+
 add_subdirectory( generate_empty_blocks )

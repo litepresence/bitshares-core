@@ -130,8 +130,8 @@ verified_snapshot verify_state_snapshot(
    uint32_t anchor_height )
 {
    (void)manifest_path; // manifest is carried inside the snapshot file
+   (void)anchor_height; // used once attestation/anchor checks have database access
    verified_snapshot result;
-   result.anchor_height = anchor_height;
 
    // Load snapshot using format library
    auto snap = snapshot_io::read_snapshot(snapshot_path);

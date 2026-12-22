@@ -66,11 +66,10 @@ struct snapshot_manifest {
 
 /// Verified snapshot result
 struct verified_snapshot {
-   snapshot_header header;
+   snapshot_header header;              // carries anchor_height
    std::vector<char> state_segments;
    snapshot_manifest manifest;
    bool verified = false;
-   uint32_t anchor_height = 0;
 };
 
 /// Snapshot reader/writer

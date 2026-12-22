@@ -22,6 +22,9 @@ using namespace graphene::chain::cse;
 
 namespace {
 
+/// A synthetic account-like object: (space, type, instance, canonical body).
+using sample_object = std::tuple<uint8_t, uint8_t, uint64_t, std::vector<char>>;
+
 /// Encode a synthetic account-like object: tag 1 = name (string), tag 2 =
 /// balance (int64). Returns canonical body bytes.
 std::vector<char> encode_sample_account(const std::string& name, int64_t balance) {
@@ -34,28 +37,15 @@ std::vector<char> encode_sample_account(const std::string& name, int64_t balance
     return e.buffer();
 }
 
-/// Rolling digest: insert each leaf once.
-fc::sha256 rolling_digest(
-    const std::vector<std::tuple<uint8_t, uint8_t, uint64_t,
-                                 std::vector<char>>>& objects) {
-    muhash_commitment m;
-    for (const auto& o : objects) {
-        auto leaf = compute_leaf(std::get<0>(o), std::get<1>(o),
-                                 std::get<2>(o), std::get<3>(o));
-        m.insert(leaf);
-    }
-    return m.finalize();
+fc::sha256 leaf_of(const sample_object& o) {
+    return compute_leaf(std::get<0>(o), std::get<1>(o), std::get<2>(o), std::get<3>(o));
 }
 
-/// Sweep digest: recompute accumulator from scratch over the same set.
-fc::sha256 sweep_digest(
-    const std::vector<std::tuple<uint8_t, uint8_t, uint64_t,
-                                 std::vector<char>>>& objects) {
+/// Sweep digest: recompute the accumulator from scratch over a final set.
+fc::sha256 sweep_digest(const std::vector<sample_object>& objects) {
     muhash_commitment m;
     for (const auto& o : objects) {
-        auto leaf = compute_leaf(std::get<0>(o), std::get<1>(o),
-                                 std::get<2>(o), std::get<3>(o));
-        m.insert(leaf);
+        m.insert(leaf_of(o));
     }
     return m.finalize();
 }
@@ -80,14 +70,30 @@ int main(int argc, char** argv) {
     }
 
     if (self_test) {
-        // Build a small known state: three accounts at distinct IDs.
-        std::vector<std::tuple<uint8_t, uint8_t, uint64_t, std::vector<char>>> objs;
-        objs.emplace_back(1, 2, 1001, encode_sample_account("alice", 1000));
-        objs.emplace_back(1, 2, 1002, encode_sample_account("bob", 2000));
-        objs.emplace_back(1, 2, 1003, encode_sample_account("carol", 3000));
+        // Final live set: three accounts at distinct IDs.
+        const sample_object alice(1, 2, 1001, encode_sample_account("alice", 1000));
+        const sample_object bob  (1, 2, 1002, encode_sample_account("bob",   2000));
+        const sample_object carol(1, 2, 1003, encode_sample_account("carol", 3000));
 
-        fc::sha256 roll = rolling_digest(objs);
-        fc::sha256 sweep = sweep_digest(objs);
+        // Rolling path: follow a mutation sequence that ends at the same
+        // live set, so the digest must match a recompute. Unlike folding
+        // the same set twice, this exercises modify() and remove().
+        muhash_commitment rolling;
+        rolling.insert(leaf_of(alice));
+        rolling.insert(leaf_of(bob));
+        rolling.insert(leaf_of(carol));
+
+        // modify alice 1000 -> 1500 -> 1000
+        const sample_object alice_rich(1, 2, 1001, encode_sample_account("alice", 1500));
+        rolling.modify(leaf_of(alice), leaf_of(alice_rich));
+        rolling.modify(leaf_of(alice_rich), leaf_of(alice));
+
+        // remove bob, then re-create him unchanged
+        rolling.remove(leaf_of(bob));
+        rolling.insert(leaf_of(bob));
+
+        fc::sha256 roll = rolling.finalize();
+        fc::sha256 sweep = sweep_digest({alice, bob, carol});
 
         std::cout << "bts-state-hash Phase 0 self-test\n";
         std::cout << "rolling digest: " << sha_hex(roll) << "\n";

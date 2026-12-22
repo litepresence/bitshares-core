@@ -66,7 +66,6 @@ private:
    uint32_t _target_height = 0;
    
    void replay_loop();
-   void compute_state_hash();
 };
 
 background_chainstate::background_chainstate(const database& primary_db, const std::string& block_log_path)
@@ -98,45 +97,20 @@ void background_chainstate::wait() {
 }
 
 void background_chainstate::replay_loop() {
-   try {
-      // Open block log
-      // Note: This is a simplified implementation. The actual block log
-      // integration requires the block_log class from chain.
-      // For now, we simulate the replay and compute a placeholder hash.
-      
-      // Real implementation would:
-      // 1. Open block_log at _block_log_path
-      // 2. Seek to genesis (block 1)
-      // 3. For each block up to _target_height: push_block() to _db
-      // 4. At end, compute state hash using CSE-1 + MuHash
-      
-      // Simulate the replay work
-      // In production, this would actually replay blocks
-      compute_state_hash();
-      
-   } catch (const fc::exception& e) {
-      _error = true;
-      _error_msg = e.to_detail_string();
-   }
-   
+   // Block log replay is not implemented yet. Report it as an error rather
+   // than storing a hash that does not describe any replayed state.
+   //
+   // Implementation outline:
+   // 1. Open block_log at _block_log_path
+   // 2. Seek to genesis (block 1)
+   // 3. For each block up to _target_height: push_block() into _db
+   // 4. Compute the CSE-1 + MuHash digest of _db
+   _error = true;
+   _error_msg = "background validation: block log replay is not implemented";
+
    _running = false;
    _done = true;
    _cv.notify_all();
-}
-
-void background_chainstate::compute_state_hash() {
-   // Compute the state hash of the replayed chainstate
-   // This uses the same CSE-1 + MuHash encoding as the primary chainstate
-   
-   // For now, return a placeholder - real implementation would:
-   // 1. Iterate all CSE include-set objects in _db
-   // 2. Encode each using CSE-1
-   // 3. Compute leaf hashes and fold into MuHash
-   // 4. Return final digest
-   
-   // This is a placeholder - the actual implementation requires
-   // full object encoder integration which is done in Phase 0/1
-   _state_hash = fc::sha256::hash("background_replay_placeholder");
 }
 
 background_validation_result run_background_validation(

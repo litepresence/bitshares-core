@@ -23,7 +23,11 @@ void cse_encoder::write_u8(uint8_t v)  { _buf.push_back(static_cast<char>(v)); }
 void cse_encoder::write_u16(uint16_t v) { write_le(v, 2); }
 void cse_encoder::write_u32(uint32_t v) { write_le(v, 4); }
 void cse_encoder::write_u64(uint64_t v) { write_le(v, 8); }
-void cse_encoder::write_i64(int64_t v)  { write_le(*reinterpret_cast<uint64_t*>(&v), 8); }
+void cse_encoder::write_i64(int64_t v)  {
+    uint64_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
+    write_le(bits, 8);
+}
 
 void cse_encoder::write_bytes(const char* data, size_t len) {
     _buf.insert(_buf.end(), data, data + len);

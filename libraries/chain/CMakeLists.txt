@@ -66,6 +66,7 @@ add_library( graphene_chain
              background_validate.cpp
              pruning_policy.cpp
              prune_database.cpp
+             state_mmr.cpp
 
              account_object.cpp
              asset_object.cpp

@@ -61,9 +61,13 @@ target_link_libraries( snapshot_format_test graphene_chain ${PLATFORM_SPECIFIC_L
 add_executable( anchor_test cse_vectors/anchor_tests.cpp )
 target_link_libraries( anchor_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
 
+add_executable( stark_backend_test cse_vectors/stark_backend_test.cpp )
+target_link_libraries( stark_backend_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
 add_test( NAME cse_vectors COMMAND cse_vectors_test )
 add_test( NAME state_mmr COMMAND state_mmr_test )
 add_test( NAME snapshot_format COMMAND snapshot_format_test )
 add_test( NAME anchor COMMAND anchor_test )
+add_test( NAME stark_backend COMMAND stark_backend_test )
 
 add_subdirectory( generate_empty_blocks )

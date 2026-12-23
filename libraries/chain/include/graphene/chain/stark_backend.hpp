@@ -16,6 +16,8 @@
 #include <string>
 #include <memory>
 #include <mutex>
+#include <map>
+#include <functional>
 
 #include <fc/crypto/sha256.hpp>
 

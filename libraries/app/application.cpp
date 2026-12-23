@@ -615,6 +615,8 @@ void application_impl::startup()
       _chain_db->set_oldest_trusted_pin( _options->at("oldest-trusted-pin").as<uint32_t>() );
       if( _options->count("pruning-reorg-margin") > 0 )
          _chain_db->set_pruning_reorg_margin( _options->at("pruning-reorg-margin").as<uint32_t>() );
+      if( _options->count("archive-tier-url") > 0 )
+         _chain_db->set_archive_tier_url( _options->at("archive-tier-url").as<std::string>() );
       _chain_db->enable_pruning();
       ilog( "Pruning enabled below pin ${p} with reorg margin ${m}",
             ("p", _chain_db->oldest_trusted_pin())("m", _chain_db->pruning_reorg_margin()) );

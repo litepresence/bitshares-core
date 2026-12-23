@@ -803,6 +803,10 @@ namespace graphene { namespace chain {
          void set_pruning_reorg_margin( uint32_t margin ) { _pruning_reorg_margin = margin; }
          uint32_t pruning_reorg_margin() const { return _pruning_reorg_margin; }
 
+         /// Base URL of the archive tier serving pruned history (optional).
+         void set_archive_tier_url( const std::string& url ) { _archive_tier_url = url; }
+         const std::string& archive_tier_url() const { return _archive_tier_url; }
+
          /// Oldest block number this node can still serve. 1 when not pruning.
          uint32_t oldest_retained_block_num() const;
 
@@ -825,6 +829,7 @@ namespace graphene { namespace chain {
          bool _enable_pruning = false;
          uint32_t _oldest_trusted_pin = 0;
          uint32_t _pruning_reorg_margin = GRAPHENE_MAX_UNDO_HISTORY;
+         std::string _archive_tier_url;
          std::map<std::string, history_pruner_type> _history_pruners;
 
       template<class Type>

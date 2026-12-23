@@ -262,6 +262,7 @@ optional<maybe_signed_block_header> database_api::get_block_header(
 optional<maybe_signed_block_header> database_api_impl::get_block_header(
             uint32_t block_num, bool with_witness_signature )const
 {
+   check_pruned( block_num );
    auto result = _db.fetch_block_by_number(block_num);
    if(result)
       return maybe_signed_block_header( *result, with_witness_signature );
@@ -293,6 +294,7 @@ optional<signed_block> database_api::get_block(uint32_t block_num)const
 
 optional<signed_block> database_api_impl::get_block(uint32_t block_num)const
 {
+   check_pruned( block_num );
    return _db.fetch_block_by_number(block_num);
 }
 
@@ -312,10 +314,21 @@ optional<signed_transaction> database_api::get_recent_transaction_by_id( const t
 
 processed_transaction database_api_impl::get_transaction(uint32_t block_num, uint32_t trx_num)const
 {
+   check_pruned( block_num );
    auto opt_block = _db.fetch_block_by_number(block_num);
    FC_ASSERT( opt_block );
    FC_ASSERT( opt_block->transactions.size() > trx_num );
    return opt_block->transactions[trx_num];
+}
+
+void database_api_impl::check_pruned( uint32_t block_num ) const
+{
+   if( block_num < _db.oldest_retained_block_num() )
+   {
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "block ${n} pruned below oldest trusted pin ${p}",
+                          ("n", block_num)("p", _db.oldest_trusted_pin()) );
+   }
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1560,6 +1573,17 @@ vector<market_trade> database_api_impl::get_trade_history( const string& base,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
 
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
+
    auto assets = lookup_asset_symbols( {base, quote} );
    FC_ASSERT( assets[0], "Invalid base asset symbol: ${s}", ("s",base) );
    FC_ASSERT( assets[1], "Invalid quote asset symbol: ${s}", ("s",quote) );
@@ -1662,6 +1686,17 @@ vector<market_trade> database_api_impl::get_trade_history_by_sequence(
    FC_ASSERT( limit <= configured_limit,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
+
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
 
    FC_ASSERT( start >= 0 );
    int64_t start_seq = -start;

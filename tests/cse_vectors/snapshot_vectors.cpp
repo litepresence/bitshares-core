@@ -128,7 +128,7 @@ int main() {
    check(snap.manifest.segment_hashes.size() == segments.size(),
          "manifest has one hash per segment");
 
-   auto verified = verify_state_snapshot(path, "", 0);
+   auto verified = verify_state_snapshot(nullptr, path, "", 0);
    check(verified.verified, "verify_state_snapshot accepts a matching digest");
 
    // Tamper with one payload byte; the folded MuHash no longer matches.
@@ -137,7 +137,7 @@ int main() {
       bytes.back() ^= 0x01;
       write_file(path, bytes);
    }
-   auto tampered = verify_state_snapshot(path, "", 0);
+   auto tampered = verify_state_snapshot(nullptr, path, "", 0);
    check(!tampered.verified, "verify_state_snapshot rejects a tampered segment");
 
    // Truncated segment header must throw, not over-allocate.

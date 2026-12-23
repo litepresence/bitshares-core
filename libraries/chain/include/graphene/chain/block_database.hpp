@@ -42,6 +42,11 @@ namespace graphene { namespace chain {
          void store( const block_id_type& id, const signed_block& b );
          void remove( const block_id_type& id );
 
+         /// Logically prune every stored block with number below block_num.
+         /// Entries are invalidated through the index (size zeroed); the data
+         /// bytes remain until the log is compacted. Returns entries pruned.
+         uint64_t prune_below( uint32_t block_num );
+
          bool                   contains( const block_id_type& id )const;
          block_id_type          fetch_block_id( uint32_t block_num )const;
          optional<signed_block> fetch_optional( const block_id_type& id )const;

@@ -12,15 +12,19 @@
 
 #include <cstdint>
 
-namespace graphene { namespace chain { namespace cse {
+namespace graphene { namespace chain {
 
-/// Prune block_log and undo entries strictly below the oldest trusted pin.
-/// Returns the number of entries pruned.
+class database;
+
+namespace cse {
+
+/// Prune block_log and undo entries strictly below the given block number
+/// (the oldest trusted pin minus the reorg margin). Returns entries pruned.
 /// Throws fc::exception if any invariant would be violated.
-uint64_t prune_block_log_and_undo(uint32_t oldest_trusted_pin);
+uint64_t prune_block_log_and_undo( database& db, uint32_t prune_below_block_num );
 
-/// Prune history-only object types (1.11.x, 2.7.x, 2.9.x) below the
-/// retention horizon. Returns the number of objects pruned.
-uint64_t prune_history_objects(uint32_t retention_horizon);
+/// Prune core history-only object types (1.11.x, 2.9.x, 2.7.x) below the
+/// horizon block. Returns the number of objects pruned.
+uint64_t prune_history_objects( database& db, uint32_t horizon_block );
 
-}}} // namespace graphene::chain::cse
+} } } // namespace graphene::chain::cse

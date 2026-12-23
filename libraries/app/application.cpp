@@ -52,6 +52,9 @@
 #include <boost/algorithm/string.hpp>
 
 #include <iostream>
+#include <algorithm>
+#include <vector>
+#include <map>
 
 #include <fc/log/file_appender.hpp>
 #include <fc/log/logger.hpp>
@@ -607,9 +610,14 @@ void application_impl::startup()
    if( _options->count("enable-pruning") > 0 &&
        _options->at("enable-pruning").as<bool>() )
    {
-      wlog( "Pruning requested, but pruning is not implemented yet: "
-            "no block_log, undo, or history data will be removed" );
+      FC_ASSERT( _options->count("oldest-trusted-pin") > 0,
+                 "--oldest-trusted-pin is required when --enable-pruning is true" );
+      _chain_db->set_oldest_trusted_pin( _options->at("oldest-trusted-pin").as<uint32_t>() );
+      if( _options->count("pruning-reorg-margin") > 0 )
+         _chain_db->set_pruning_reorg_margin( _options->at("pruning-reorg-margin").as<uint32_t>() );
       _chain_db->enable_pruning();
+      ilog( "Pruning enabled below pin ${p} with reorg margin ${m}",
+            ("p", _chain_db->oldest_trusted_pin())("m", _chain_db->pruning_reorg_margin()) );
    }
 
    if( _options->count("state-snapshot") > 0 )
@@ -779,6 +787,10 @@ void application_impl::handle_message(const message& message_to_process)
 bool application_impl::is_included_block(const block_id_type& block_id)
 {
   uint32_t block_num = block_header::num_from_id(block_id);
+  // Blocks below the retained range were pruned (§7); they cannot be
+  // verified against the local block log any more.
+  if( block_num < _chain_db->oldest_retained_block_num() )
+     return false;
   block_id_type block_id_in_preferred_chain = _chain_db->get_block_id_for_num(block_num);
   return block_id == block_id_in_preferred_chain;
 }
@@ -850,9 +862,15 @@ message application_impl::get_item(const item_id& id)
    {
       auto opt_block = _chain_db->fetch_block_by_id(id.item_hash);
       if( !opt_block )
-         elog("Couldn't find block ${id} -- corresponding ID in our chain is ${id2}",
-              ("id", id.item_hash)("id2", _chain_db->get_block_id_for_num(block_header::num_from_id(id.item_hash))));
-      FC_ASSERT( opt_block.valid() );
+      {
+         // The block may have been pruned below the oldest trusted pin
+         // (Phase 3, §7). Report it as unavailable so the peer can seek an
+         // archive provider; do not pretend this node is broken.
+         wlog("Block ${id} not available locally (pruned below the oldest trusted pin?)",
+              ("id", id.item_hash));
+         FC_THROW_EXCEPTION(fc::key_not_found_exception,
+                            "Block ${id} is not available on this node", ("id", id.item_hash));
+      }
       // ilog("Serving up block #${num}", ("num", opt_block->block_num()));
       return block_message(std::move(*opt_block));
    }
@@ -989,11 +1007,21 @@ std::vector<item_hash_t> application_impl::get_blockchain_synopsis(const item_ha
         }
         catch (const fc::exception& e)
         {
-          // unable to get fork history for some reason.  maybe not linked?
-          // we can't return a synopsis of its chain
-          elog( "Unable to construct a blockchain synopsis for reference hash ${hash}: ${exception}",
-                ("hash", reference_point)("exception", e) );
-          throw;
+          if( block_header::num_from_id(reference_point) < _chain_db->oldest_retained_block_num() )
+          {
+            // The peer references a block below our retained range (pruned,
+            // §7). Summarize from the oldest retained block to head instead.
+            high_block_num = _chain_db->head_block_num();
+            non_fork_high_block_num = high_block_num;
+          }
+          else
+          {
+            // unable to get fork history for some reason.  maybe not linked?
+            // we can't return a synopsis of its chain
+            elog( "Unable to construct a blockchain synopsis for reference hash ${hash}: ${exception}",
+                  ("hash", reference_point)("exception", e) );
+            throw;
+          }
         }
         if (non_fork_high_block_num < low_block_num)
         {
@@ -1016,6 +1044,11 @@ std::vector<item_hash_t> application_impl::get_blockchain_synopsis(const item_ha
 
     if( low_block_num == 0)
        low_block_num = 1;
+
+    // A pruned node cannot serve blocks below the oldest retained block;
+    // clamp the synopsis start so get_block_id_for_num never reads a
+    // pruned entry (§7).
+    low_block_num = std::max( low_block_num, _chain_db->oldest_retained_block_num() );
 
     // at this point:
     // low_block_num is the block before the first block we can undo,

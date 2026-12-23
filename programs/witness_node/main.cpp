@@ -107,11 +107,15 @@ int main(int argc, char** argv) {
       // Add state-snapshot and enable-pruning options to app_options
       app_options.add_options()
             ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
-            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)");
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
+            ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
+            ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety");
 
       cli.add_options()
             ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
-            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)");
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
+            ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
+            ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety");
 
       cfg_options.add_options()
             ("plugins", bpo::value<std::string>()->default_value(default_plugins),

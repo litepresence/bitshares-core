@@ -1622,6 +1622,21 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
       emit_state_anchor();
 
+   // Phase 1/3: pin anchors whose challenge window elapsed without a valid
+   // dispute (§5.2). A pinned anchor is the prerequisite for pruning below it
+   // (invariant 4). A dispute clears is_final, so a disputed anchor never pins.
+   if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
+   {
+      const auto& anchor_idx = get_index_type< anchor_index >();
+      std::vector< object_id_type > to_pin;
+      for ( const auto& a : anchor_idx.indices() )
+         if ( !a.is_pinned && a.is_final && head_block_num() > a.challenge_window_end )
+            to_pin.push_back( a.id );
+      for ( const auto& id : to_pin )
+         modify( get< state_anchor_object >( id ),
+                 []( state_anchor_object& a ) { a.is_pinned = true; } );
+   }
+
    // Phase 3: prune below pinned anchors (opt-in, never mandatory)
    if ( pruning_enabled() )
       prune_database();

@@ -29,11 +29,16 @@
 #include <vector>
 #include <set>
 #include <map>
+#include <string>
 
 #include <graphene/protocol/object_id.hpp>
 #include <fc/crypto/sha256.hpp>
 
-namespace graphene { namespace chain { namespace cse {
+namespace graphene { namespace chain {
+
+class database;
+
+namespace cse {
 
 /// Pruning policy: which object types may and may not be pruned (§7)
 class pruning_policy {
@@ -73,31 +78,23 @@ enum class pruning_invariant {
 std::set<graphene::db::object_id_type> compute_reference_closure(
     const std::set<graphene::db::object_id_type>& roots );
 
-/// Prune database operations (Phase 3, §7)
-/// 
-/// Prune block_log and undo entries strictly below the oldest trusted pin.
-/// Returns the number of entries pruned.
-/// Throws fc::exception if any invariant would be violated.
-uint64_t prune_block_log_and_undo(uint32_t oldest_trusted_pin);
+/// Parse a "space.type.instance" string as printed by object_id variants.
+/// Returns false if the string is not a well-formed object ID.
+bool parse_object_id_string( const std::string& s, graphene::db::object_id_type& out );
 
-/// Prune history-only object types (1.11.x, 2.7.x, 2.9.x) below the
-/// retention horizon. Returns the number of objects pruned.
-uint64_t prune_history_objects(uint32_t retention_horizon);
-
-/// Prune market and fill history below horizon
-uint64_t prune_market_history(uint32_t retention_horizon);
-
-/// Compute reference closure for pruning safety
-/// Returns set of all object IDs reachable from roots
-std::set<graphene::db::object_id_type> compute_pruning_reference_closure(
-   const std::set<graphene::db::object_id_type>& roots );
+/// Reference closure over the live database: every object ID referenced by
+/// a retained (never-prune) object, transitively. Opaque history pointers
+/// (account_statistics.most_recent_op) are skipped per §7 invariant 2.
+/// Conservative: a false positive keeps an object, never prunes one.
+std::set<graphene::db::object_id_type> compute_database_reference_closure(
+    database& db );
 
 /// Check if pruning would violate any invariant
 /// Returns empty string if safe, error message if violated
-std::string check_pruning_invariants(uint32_t oldest_trusted_pin);
+std::string check_pruning_invariants(database& db, uint32_t oldest_trusted_pin);
 
 /// Verify pruning didn't corrupt state
 /// Returns true if state is consistent after pruning
-bool verify_post_prune_integrity();
+bool verify_post_prune_integrity(database& db);
 
 } } } // namespace graphene::chain::cse

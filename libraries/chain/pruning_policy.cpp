@@ -27,11 +27,65 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/anchor_object.hpp>
 
+#include <fc/exception/exception.hpp>
+#include <fc/variant.hpp>
+
+#include <limits>
 #include <set>
 #include <map>
 #include <vector>
 
 namespace graphene { namespace chain { namespace cse {
+
+namespace {
+
+/// Object spaces that can hold objects in this chain:
+/// 1 protocol, 2 implementation, 5 market_history, 7 custom_operations.
+const uint8_t known_spaces[] = { 1, 2, 5, 7 };
+
+/// Fields that are opaque references after pruning (§7 invariant 2):
+/// they may point at pruned objects and must stay byte-identical.
+bool is_opaque_reference_field( const std::string& field_name )
+{
+   return field_name == "most_recent_op";
+}
+
+/// Recursively collect object IDs from a variant tree. Object IDs appear
+/// as "space.type.instance" strings. Conservative: extra matches only keep
+/// objects, they never allow a prune.
+void collect_ids_from_variant( const fc::variant& v,
+                               std::set<graphene::db::object_id_type>& out )
+{
+   switch( v.get_type() )
+   {
+      case fc::variant::object_type:
+      {
+         const fc::variant_object& obj = v.get_object();
+         for( const auto& kv : obj )
+         {
+            if( is_opaque_reference_field( kv.key() ) )
+               continue; // may dangle after pruning
+            collect_ids_from_variant( kv.value(), out );
+         }
+         break;
+      }
+      case fc::variant::array_type:
+         for( const auto& e : v.get_array() )
+            collect_ids_from_variant( e, out );
+         break;
+      case fc::variant::string_type:
+      {
+         graphene::db::object_id_type id;
+         if( parse_object_id_string( v.as_string(), id ) )
+            out.insert( id );
+         break;
+      }
+      default:
+         break;
+   }
+}
+
+} // anonymous namespace
 
 bool pruning_policy::is_never_prune_type(uint8_t space, uint8_t type) {
    // CSE include-set types (§2.1) that must NEVER be pruned
@@ -133,54 +187,188 @@ std::vector<std::pair<uint8_t, uint8_t>> pruning_policy::get_may_prune_types() {
    return {{1, 11}, {2, 7}, {2, 9}}; // operation_history, transaction_history, account_history
 }
 
-/// Reference closure: compute all objects reachable from roots
-/// Used to assert invariant 3 before pruning
+/// Parse "space.type.instance" as printed by object_id variants.
+bool parse_object_id_string( const std::string& s, graphene::db::object_id_type& out )
+{
+   const size_t d1 = s.find('.');
+   if( d1 == std::string::npos ) return false;
+   const size_t d2 = s.find('.', d1 + 1);
+   if( d2 == std::string::npos ) return false;
+   if( s.find('.', d2 + 1) != std::string::npos ) return false;
+   if( d1 == 0 || d2 == d1 + 1 || d2 + 1 == s.size() ) return false;
+
+   const std::string parts[3] = { s.substr(0, d1),
+                                  s.substr(d1 + 1, d2 - d1 - 1),
+                                  s.substr(d2 + 1) };
+   uint64_t vals[3] = {0, 0, 0};
+   for( int i = 0; i < 3; ++i )
+      for( const char c : parts[i] )
+      {
+         if( c < '0' || c > '9' ) return false;
+         if( vals[i] > (std::numeric_limits<uint64_t>::max() - 9) / 10 ) return false;
+         vals[i] = vals[i] * 10 + uint64_t(c - '0');
+      }
+
+   if( vals[0] > 255 || vals[1] > 255 ) return false;
+   if( vals[2] > 0x0000ffffffffffffULL ) return false; // 48-bit instance
+   out = graphene::db::object_id_type( uint8_t(vals[0]), uint8_t(vals[1]), vals[2] );
+   return true;
+}
+
+/// Reference closure: compute all objects reachable from roots.
+/// Static form without a database cannot traverse; returns the roots.
 std::set<graphene::db::object_id_type> compute_reference_closure(
    const std::set<graphene::db::object_id_type>& roots )
 {
-   std::set<graphene::db::object_id_type> closure = roots;
+   // The live-database form is compute_database_reference_closure below.
+   // Without a database there are no reference edges to follow.
+   return roots;
+}
 
-   // Reference closure traversal requires database access to traverse
-   // object references (e.g., account.balance references asset,
-   // witness.witness_account references account, etc.). Without database
-   // access, we return the roots unchanged. In a full implementation,
-   // this would traverse all object references transitively.
+/// Reference closure over the live database: every object ID referenced
+/// by a retained (never-prune) object. Prunable objects are not sources:
+/// references from them must not protect anything, otherwise the prunable
+/// set would protect itself forever.
+std::set<graphene::db::object_id_type> compute_database_reference_closure(
+   database& db )
+{
+   std::set<graphene::db::object_id_type> closure;
+
+   for( const uint8_t space : known_spaces )
+      for( uint16_t type = 0; type < 256; ++type )
+      {
+         if( pruning_policy::may_prune( space, uint8_t(type) ) )
+            continue; // prunable source: its references do not protect
+
+         const db::index* idx = nullptr;
+         try
+         {
+            idx = &db.get_index( space, uint8_t(type) );
+         }
+         catch( const fc::assert_exception& )
+         {
+            continue; // index does not exist
+         }
+
+         idx->inspect_all_objects( [&]( const db::object& o ) {
+            collect_ids_from_variant( o.to_variant(), closure );
+         });
+      }
+
    return closure;
 }
 
-/// Check if pruning would violate any invariant
-/// Returns empty string if safe, error message if violated
-std::string check_pruning_invariants(uint32_t oldest_trusted_pin) {
-   // Invariant 1: Never renumber IDs
-   // (Enforced by object_id_type implementation - IDs never renumbered)
+/// Check if pruning would violate any invariant.
+/// Returns empty string if safe, error message if violated.
+std::string check_pruning_invariants(database& db, uint32_t oldest_trusted_pin)
+{
+   if( oldest_trusted_pin == 0 )
+      return "oldest trusted pin is unset (invariant 4)";
 
-   // Invariant 2: Never null history pointers
-   // (account_statistics.most_recent_op, total_ops, removed_ops stay byte-identical)
-   // (Cannot check without database access to history objects)
+   // Invariant 4: never prune below an unpinned anchor.
+   // The pin must name an anchor that is pinned, or final with its
+   // challenge window elapsed (§5.2: provisional for C blocks, then pinned
+   // if no valid dispute voided it).
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   bool pin_is_trusted = false;
+   for( const auto& a : anchor_idx.indices() )
+   {
+      if( a.creation_height != oldest_trusted_pin )
+         continue;
+      const bool window_elapsed = db.head_block_num() > a.challenge_window_end;
+      pin_is_trusted = a.is_pinned || ( a.is_final && window_elapsed );
+      break;
+   }
+   if( !pin_is_trusted )
+      return "no pinned anchor at the oldest trusted pin height (invariant 4)";
 
-   // Invariant 3: Never prune reachable object
-   // (Reference closure computed and checked)
-   // (Cannot check without database access to object references)
+   // Invariant 1: IDs are immutable (space, type, instance) tuples.
+   // Structural: object_id_type has no renumber path. Nothing to check.
 
-   // Invariant 4: Never prune below unpinned anchor
-   // (Cannot check without database access to anchor object)
+   // Invariant 2: history pointers in retained objects are never nulled.
+   // They become opaque references after pruning and stay byte-identical.
+   // Structural: pruning only removes 1.11/2.9/2.7 objects, never modifies
+   // retained objects. The closure below skips these opaque fields.
 
-   // All invariants require database access which this free function
-   // does not have. Returning error to fail closed.
-   return "pruning invariant checks require database access; pruning is not available";
+   // Invariant 3: never prune an object reachable from a retained object.
+   const auto closure = compute_database_reference_closure( db );
+   for( const uint8_t space : {uint8_t(1), uint8_t(2)} )
+      for( uint16_t type = 0; type < 256; ++type )
+      {
+         if( !pruning_policy::may_prune( space, uint8_t(type) ) )
+            continue;
+
+         const db::index* idx = nullptr;
+         try
+         {
+            idx = &db.get_index( space, uint8_t(type) );
+         }
+         catch( const fc::assert_exception& )
+         {
+            continue;
+         }
+
+         bool referenced = false;
+         idx->inspect_all_objects( [&]( const db::object& o ) {
+            if( closure.count( o.id ) )
+               referenced = true;
+         });
+         if( referenced )
+            return "prunable object referenced by retained state (invariant 3)";
+      }
+
+   return "";
 }
 
-/// Verify pruning didn't corrupt state
-/// Returns true if state is consistent after pruning
-bool verify_post_prune_integrity() {
-   // Verify state is consistent after pruning
-   // 1. All never-prune objects still exist
-   // 2. All history pointers intact
-   // 3. Reference closure intact
-   // 4. No orphaned objects
-   // 5. MuHash of remaining state matches expectation
+/// Verify pruning did not corrupt state.
+bool verify_post_prune_integrity(database& db)
+{
+   // 1. Core singletons are still present.
+   try
+   {
+      db.get_global_properties();
+      db.get_dynamic_global_properties();
+      db.get_chain_id();
+      db.get_witness_schedule_object();
+      db.get_core_asset();
+   }
+   catch( const fc::exception& )
+   {
+      return false;
+   }
 
-   // Cannot verify without database access
+   // 2. The anchor chain is still intact.
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   for( const auto& a : anchor_idx.indices() )
+      if( a.anchor_record.anchor_height == 0 )
+         return false;
+
+   // 3. No remaining prunable object is referenced by retained state
+   //    (invariant 3 holds after the prune).
+   const auto closure = compute_database_reference_closure( db );
+   for( const uint8_t space : {uint8_t(1), uint8_t(2)} )
+      for( uint16_t type = 0; type < 256; ++type )
+      {
+         if( !pruning_policy::may_prune( space, uint8_t(type) ) )
+            continue;
+         const db::index* idx = nullptr;
+         try
+         {
+            idx = &db.get_index( space, uint8_t(type) );
+         }
+         catch( const fc::assert_exception& )
+         {
+            continue;
+         }
+         bool referenced = false;
+         idx->inspect_all_objects( [&]( const db::object& o ) {
+            if( closure.count( o.id ) )
+               referenced = true;
+         });
+         if( referenced )
+            return false;
+      }
+
    return true;
 }
 

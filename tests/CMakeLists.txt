@@ -67,11 +67,15 @@ target_link_libraries( stark_backend_test graphene_chain ${PLATFORM_SPECIFIC_LIB
 add_executable( sync_protocol_test cse_vectors/sync_protocol_test.cpp )
 target_link_libraries( sync_protocol_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
 
+add_executable( seed_pruning_test cse_vectors/seed_pruning_test.cpp )
+target_link_libraries( seed_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
 add_test( NAME cse_vectors COMMAND cse_vectors_test )
 add_test( NAME state_mmr COMMAND state_mmr_test )
 add_test( NAME snapshot_format COMMAND snapshot_format_test )
 add_test( NAME anchor COMMAND anchor_test )
 add_test( NAME stark_backend COMMAND stark_backend_test )
 add_test( NAME sync_protocol COMMAND sync_protocol_test )
+add_test( NAME seed_pruning COMMAND seed_pruning_test )
 
 add_subdirectory( generate_empty_blocks )

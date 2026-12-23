@@ -26,10 +26,12 @@
 
 #include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/prune_database.hpp>
+#include <graphene/chain/pruning_policy.hpp>
 #include <graphene/chain/state_snapshot.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
+#include <graphene/chain/transaction_history_object.hpp>
 
 #include <graphene/protocol/fee_schedule.hpp>
 
@@ -320,6 +322,107 @@ void database::enable_pruning()
    ilog( "Pruning enabled (opt-in, Phase 3)" );
 }
 
+uint32_t database::oldest_retained_block_num() const
+{
+   if( !_enable_pruning || _oldest_trusted_pin == 0 )
+      return 1;
+   return _oldest_trusted_pin > _pruning_reorg_margin
+             ? _oldest_trusted_pin - _pruning_reorg_margin
+             : 1;
+}
+
+uint64_t database::prune_block_log( uint32_t below_block_num )
+{
+   if( !_block_id_to_block.is_open() )
+      return 0;
+   return _block_id_to_block.prune_below( below_block_num );
+}
+
+void database::register_history_pruner( const std::string& name,
+                                        history_pruner_type pruner )
+{
+   _history_pruners[name] = std::move( pruner );
+}
+
+uint64_t database::prune_core_history_objects( uint32_t horizon_block )
+{
+   uint64_t pruned = 0;
+
+   // 1.11 operation_history: entries whose block is below the horizon.
+   // by_id order is creation order, which follows block order, so the scan
+   // can stop at the first retained entry.
+   // The 1.11 and 2.9 indexes are owned by the account_history plugin; a node
+   // without it has nothing to prune here.
+   try
+   {
+      std::vector< object_id_type > doomed;
+      const auto& idx = get_index_type< operation_history_index >().indices().get< by_id >();
+      for( const auto& o : idx )
+      {
+         if( o.block_num >= horizon_block )
+            break;
+         doomed.push_back( o.id );
+      }
+      for( const auto& id : doomed )
+      {
+         remove( get_object( id ) );
+         ++pruned;
+      }
+   }
+   catch( const fc::assert_exception& ) {} // index not present
+
+   // 2.9 account_history: entries pointing at pruned operations.
+   // The oldest retained operation ID bounds the live range.
+   try
+   {
+      bool has_retained = false;
+      uint64_t oldest_retained_instance = 0;
+      const auto& op_idx = get_index_type< operation_history_index >().indices().get< by_id >();
+      if( !op_idx.empty() )
+      {
+         has_retained = true;
+         oldest_retained_instance = op_idx.begin()->id.instance();
+      }
+
+      std::vector< object_id_type > doomed;
+      const auto& idx = get_index_type< account_history_index >().indices().get< by_id >();
+      for( const auto& h : idx )
+      {
+         if( !has_retained ||
+             h.operation_id.instance.value < oldest_retained_instance )
+            doomed.push_back( h.id );
+      }
+      for( const auto& id : doomed )
+      {
+         remove( get_object( id ) );
+         ++pruned;
+      }
+   }
+   catch( const fc::assert_exception& ) {} // index not present
+
+   // 2.7 transaction_history: entries already expired before the horizon
+   // block time. Requires the horizon block to be available.
+   {
+      auto horizon = fetch_block_by_number( horizon_block );
+      if( horizon )
+      {
+         const fc::time_point_sec horizon_time = horizon->timestamp;
+         std::vector< object_id_type > doomed;
+         const auto& idx = get_index_type< transaction_index >().indices().get< by_id >();
+         for( const auto& t : idx )
+            if( t.get_expiration() < horizon_time )
+               doomed.push_back( t.id );
+         for( const auto& id : doomed )
+         {
+            remove( get_object( id ) );
+            ++pruned;
+         }
+      }
+   }
+
+   return pruned;
+}
+
 void database::prune_database()
 {
    // Phase 3: prune below pinned anchors (§7)
@@ -327,15 +430,33 @@ void database::prune_database()
    if ( !_enable_pruning )
       return;
 
-   // Prune block_log and undo below the oldest trusted pin
-   // uint64_t pruned = cse::prune_block_log_and_undo(oldest_trusted_pin);
-   // (void)pruned;
+   FC_ASSERT( _oldest_trusted_pin > 0,
+              "Pruning requires an oldest trusted pin (--oldest-trusted-pin)" );
 
-   // Prune history-only object types below retention horizon
-   // uint64_t pruned_hist = cse::prune_history_objects(retention_horizon);
-   // (void)pruned_hist;
+   // Refuse to prune while any invariant is violated (fail closed).
+   const std::string invariant_error =
+      cse::check_pruning_invariants( *this, _oldest_trusted_pin );
+   FC_ASSERT( invariant_error.empty(),
+              "Pruning invariant violated: ${e}", ("e", invariant_error) );
 
-   ilog( "Prune database: Phase 3 hooks in place, object encoders pending" );
+   const uint32_t prune_below = oldest_retained_block_num();
+
+   uint64_t pruned = cse::prune_block_log_and_undo( *this, prune_below );
+   pruned += cse::prune_history_objects( *this, _oldest_trusted_pin );
+
+   // Plugin-owned history (market history, fills) below the same horizon.
+   fc::time_point_sec horizon_time;
+   if( auto b = fetch_block_by_number( _oldest_trusted_pin ) )
+      horizon_time = b->timestamp;
+   for( const auto& pruner : _history_pruners )
+      pruned += pruner.second( _oldest_trusted_pin, horizon_time );
+
+   // Post-prune integrity: retained state must be intact (§7).
+   FC_ASSERT( cse::verify_post_prune_integrity( *this ),
+              "Post-prune integrity verification failed" );
+
+   ilog( "Pruned ${n} entries below pin ${p} (blocks retained from ${r})",
+         ("n", pruned)("p", _oldest_trusted_pin)("r", prune_below) );
 }
 
 } }

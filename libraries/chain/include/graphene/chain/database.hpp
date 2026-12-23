@@ -42,6 +42,8 @@
 #include <fc/log/logger.hpp>
 
 #include <map>
+#include <functional>
+#include <string>
 
 namespace graphene { namespace protocol { struct predicate_result; } }
 
@@ -792,8 +794,38 @@ namespace graphene { namespace chain {
          bool pruning_enabled() const { return _enable_pruning; }
          void prune_database();
 
+         /// Oldest anchor pin below which pruning is allowed (§7).
+         /// 0 means unset; pruning is refused while unset.
+         void set_oldest_trusted_pin( uint32_t pin ) { _oldest_trusted_pin = pin; }
+         uint32_t oldest_trusted_pin() const { return _oldest_trusted_pin; }
+
+         /// Blocks retained above the pin for reorg safety.
+         void set_pruning_reorg_margin( uint32_t margin ) { _pruning_reorg_margin = margin; }
+         uint32_t pruning_reorg_margin() const { return _pruning_reorg_margin; }
+
+         /// Oldest block number this node can still serve. 1 when not pruning.
+         uint32_t oldest_retained_block_num() const;
+
+         /// Logically truncate the block log below below_block_num.
+         /// Returns the number of block entries removed.
+         uint64_t prune_block_log( uint32_t below_block_num );
+
+         /// Prune history objects of the core prunable types (1.11, 2.9, 2.7)
+         /// below the horizon block. Returns the number of objects removed.
+         uint64_t prune_core_history_objects( uint32_t horizon_block );
+
+         /// Register a plugin-owned history pruner (e.g. market history).
+         /// The pruner receives the horizon block number and the timestamp
+         /// of that block, and returns the number of objects removed.
+         using history_pruner_type =
+            std::function<uint64_t( uint32_t horizon_block, fc::time_point_sec horizon_time )>;
+         void register_history_pruner( const std::string& name, history_pruner_type pruner );
+
       private:
          bool _enable_pruning = false;
+         uint32_t _oldest_trusted_pin = 0;
+         uint32_t _pruning_reorg_margin = GRAPHENE_MAX_UNDO_HISTORY;
+         std::map<std::string, history_pruner_type> _history_pruners;
 
       template<class Type>
          void perform_account_maintenance( Type tally_helper );

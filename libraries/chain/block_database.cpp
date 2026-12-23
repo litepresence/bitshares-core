@@ -133,6 +133,29 @@ bool block_database::contains( const block_id_type& id )const
    return e.block_id == id && e.block_size.value() > 0;
 }
 
+uint64_t block_database::prune_below( uint32_t block_num )
+{
+   uint64_t pruned = 0;
+   _block_num_to_pos.seekg( 0, _block_num_to_pos.end );
+   const int64_t entries =
+      int64_t( _block_num_to_pos.tellg() ) / int64_t( sizeof( index_entry ) );
+
+   for( uint32_t num = 1; num < block_num && int64_t( num ) < entries; ++num )
+   {
+      index_entry e;
+      _block_num_to_pos.seekg( sizeof( index_entry ) * int64_t( num ) );
+      _block_num_to_pos.read( (char*)&e, sizeof( e ) );
+      if( e.block_id == block_id_type() || e.block_size.value() == 0 )
+         continue; // already gone
+      e.block_size = 0;
+      _block_num_to_pos.seekp( sizeof( index_entry ) * int64_t( num ) );
+      _block_num_to_pos.write( (char*)&e, sizeof( e ) );
+      ++pruned;
+   }
+   _block_num_to_pos.flush();
+   return pruned;
+}
+
 block_id_type block_database::fetch_block_id( uint32_t block_num )const
 {
    assert( block_num != 0 );

@@ -241,6 +241,7 @@ void database::open_from_snapshot(
 
       // Phase 2: Verify state snapshot against anchor
       auto verified_snapshot = graphene::chain::cse::verify_state_snapshot(
+         this,
          snapshot_path.generic_string(),
          "", // manifest_path - would be derived from snapshot_path
          0 // anchor_height - would be derived from manifest

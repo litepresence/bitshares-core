@@ -27,8 +27,10 @@
 #include "database_api_impl.hxx"
 
 #include <graphene/app/util.hpp>
+#include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
 
@@ -38,6 +40,18 @@
 #include <boost/range/iterator_range.hpp>
 
 #include <cctype>
+
+namespace {
+
+uint64_t load_u64_le( const char* p )
+{
+   uint64_t v = 0;
+   for( int i = 7; i >= 0; --i )
+      v = (v << 8) | uint8_t(p[i]);
+   return v;
+}
+
+} // namespace
 
 template class fc::api<graphene::app::database_api>;
 
@@ -3031,6 +3045,70 @@ vector<ticket_object> database_api::get_tickets_by_account(
                                 ticket_id_type
                                >( &application_options::api_limit_get_tickets,
                                   idx, limit, start_id, account );
+}
+
+//////////////////////////////////////////////////////////////////////
+//                                                                  //
+// State sync API (Phase M8)                                        //
+//                                                                  //
+//////////////////////////////////////////////////////////////////////
+
+cse::state_anchor_info database_api::get_state_anchor( uint32_t anchor_height )const
+{
+   return cse::get_state_anchor_info( &my->_db, anchor_height );
+}
+
+cse::snapshot_manifest database_api::get_state_manifest( object_id_type anchor_id )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   // Build manifest
+   cse::snapshot_manifest manifest;
+   manifest.object_count = 0;
+   for (const auto& seg : segments) {
+      // Each segment starts with type(4 LE) + length(8 LE)
+      if (seg.size() >= 12) {
+         uint64_t length = load_u64_le(seg.data() + 4);
+         manifest.object_count += 1; // approximate - count segments
+      }
+      fc::sha256::encoder enc;
+      enc.write(seg.data(), seg.size());
+      manifest.segment_hashes.push_back(enc.result());
+   }
+
+   // Get the anchor record for digests
+   manifest.state_muhash = anchor.anchor_record.state_muhash;
+   manifest.state_mmr_root = anchor.anchor_record.state_mmr_root;
+   manifest.object_count = anchor.anchor_record.object_count;
+
+   // Anchor hash = H(anchor_block_id)
+   {
+      fc::sha256::encoder enc;
+      enc.write((const char*)&anchor.anchor_record.anchor_block_id, sizeof(fc::ripemd160));
+      manifest.anchor_hash = enc.result();
+   }
+
+   return manifest;
+}
+
+std::vector<char> database_api::get_state_segment( object_id_type anchor_id, uint32_t segment_index )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   if (segment_index >= segments.size())
+      return {}; // empty vector for out of range
+
+   return segments[segment_index];
 }
 
 //////////////////////////////////////////////////////////////////////

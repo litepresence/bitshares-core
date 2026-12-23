@@ -97,4 +97,7 @@ private:
    static fc::sha256 compute_segment_hash(const std::vector<char>& data);
 };
 
-}}} // namespace graphene::chain::cse
+}} } // namespace graphene::chain::cse
+
+FC_REFLECT( graphene::chain::cse::snapshot_manifest,
+            (anchor_hash)(state_muhash)(state_mmr_root)(object_count)(segment_hashes) )

@@ -30,6 +30,7 @@
 #include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pruning_policy.hpp>
 #include <graphene/chain/state_snapshot.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
@@ -154,7 +155,6 @@ fc::variants database_api::get_objects( const vector<object_id_type>& ids, optio
 fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, optional<bool> subscribe )const
 {
    bool to_subscribe = get_whether_to_subscribe( subscribe );
-
    fc::variants result;
    result.reserve(ids.size());
 
@@ -165,6 +165,15 @@ fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, 
          if( to_subscribe && !id.is<operation_history_id_type>() && !id.is<account_history_id_type>() )
             this->subscribe_to_item( id );
          return obj->to_variant();
+      }
+      // P-6: if pruning is enabled and the object type is prunable, a missing
+      // object means it was pruned below the horizon — throw a distinguishable
+      // error instead of silently returning null (§4 of PUBLIC_SPEC.md).
+      if( _db.pruning_enabled() && cse::pruning_policy::may_prune(id.space(), id.type()) )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "object ${id} pruned below oldest trusted pin ${p}",
+                             ("id", id)("p", _db.oldest_trusted_pin()) );
       }
       return {};
    });
@@ -325,6 +334,12 @@ void database_api_impl::check_pruned( uint32_t block_num ) const
 {
    if( block_num < _db.oldest_retained_block_num() )
    {
+      if( !_db.archive_tier_url().empty() )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "block ${n} pruned below oldest trusted pin ${p}; try archive tier at ${url}",
+                             ("n", block_num)("p", _db.oldest_trusted_pin())("url", _db.archive_tier_url()) );
+      }
       FC_THROW_EXCEPTION( fc::key_not_found_exception,
                           "block ${n} pruned below oldest trusted pin ${p}",
                           ("n", block_num)("p", _db.oldest_trusted_pin()) );

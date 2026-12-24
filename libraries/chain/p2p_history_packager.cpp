@@ -1,9 +1,63 @@
 #include <graphene/chain/p2p_history_packager.hpp>
 #include <graphene/chain/anchor_object.hpp>
+#include <fc/compress/zlib.hpp>
 #include <fc/exception/exception.hpp>
 #include <fc/io/raw.hpp>
+#include <cstring>
+#include <cstdlib>
+
+// miniz.c is compiled into libfc (via zlib.cpp). tinfl_decompress_mem_to_heap
+// has C linkage when miniz.c is compiled as C++, so declare it here and link
+// against libfc rather than re-including miniz.c (which would duplicate symbols).
+extern "C" void* tinfl_decompress_mem_to_heap( const void* pSrc_buf,
+                                               size_t src_buf_len,
+                                               size_t* pOut_len,
+                                               int flags );
+namespace {
+const int TINFL_FLAG_PARSE_ZLIB_HEADER = 1;
+}
 
 namespace graphene { namespace chain {
+
+vector<char> compress_segment( const vector<char>& raw, segment_codec codec )
+{
+   switch( codec )
+   {
+      case segment_codec_raw:
+         return raw;
+      case segment_codec_zlib:
+      {
+         std::string compressed = fc::zlib_compress( std::string( raw.begin(), raw.end() ) );
+         return vector<char>( compressed.begin(), compressed.end() );
+      }
+      case segment_codec_zstd:
+         FC_THROW_EXCEPTION( fc::exception, "zstd codec is not linked" );
+   }
+   FC_THROW_EXCEPTION( fc::exception, "unknown segment codec" );
+}
+
+vector<char> decompress_segment( const vector<char>& stored, segment_codec codec )
+{
+   switch( codec )
+   {
+      case segment_codec_raw:
+         return stored;
+      case segment_codec_zlib:
+      {
+         size_t out_len = 0;
+         void* out = tinfl_decompress_mem_to_heap( stored.data(), stored.size(),
+                                                   &out_len, TINFL_FLAG_PARSE_ZLIB_HEADER );
+         if( !out )
+            FC_THROW_EXCEPTION( fc::exception, "zlib decompression failed" );
+         vector<char> result( static_cast<const char*>( out ), static_cast<const char*>( out ) + out_len );
+         std::free( out );
+         return result;
+      }
+      case segment_codec_zstd:
+         FC_THROW_EXCEPTION( fc::exception, "zstd codec is not linked" );
+   }
+   FC_THROW_EXCEPTION( fc::exception, "unknown segment codec" );
+}
 
 optional<vector<char>> block_raw_bytes( database& db, uint32_t block_num )
 {
@@ -37,6 +91,7 @@ chunk_package package_chunk( database& db,
                              uint32_t chunk_index,
                              uint32_t start_height,
                              uint32_t end_height,
+                             segment_codec codec,
                              uint64_t max_segment_size )
 {
    chunk_package pkg;
@@ -66,7 +121,7 @@ chunk_package package_chunk( database& db,
    segment_info cur;
    cur.segment_index = 0;
    cur.start_height = start_height + 1;
-   cur.codec = segment_codec_raw;
+   cur.codec = codec;
    vector<char> cur_bytes;
    bool have_cur = false;
 
@@ -74,18 +129,19 @@ chunk_package package_chunk( database& db,
    {
       if( !have_cur || cur.block_count == 0 )
          return;
-      cur.stored_size = cur_bytes.size();
+      cur.end_height = (uint32_t)( cur.start_height + cur.block_count - 1 );
+      vector<char> stored = compress_segment( cur_bytes, codec );
+      cur.stored_size = stored.size();
       cur.uncompressed_size = cur_bytes.size();
       {
          fc::sha256::encoder seg_enc;
-         seg_enc.write( cur_bytes.data(), cur_bytes.size() );
+         seg_enc.write( stored.data(), stored.size() );
          cur.segment_hash = seg_enc.result();
       }
       pkg.segments.push_back( cur );
       cur = segment_info();
       cur.segment_index = (uint32_t)pkg.segments.size(); // next index
-      cur.start_height = 0;
-      cur.codec = segment_codec_raw;
+      cur.codec = codec;
       cur_bytes.clear();
       cur_bytes.shrink_to_fit();
       have_cur = false;
@@ -99,7 +155,7 @@ chunk_package package_chunk( database& db,
                              "block ${n} in chunk range is missing or pruned", ("n", num) );
       const auto& b = *bytes;
 
-      // chunk hash over canonical uncompressed bytes
+      // chunk hash over canonical uncompressed bytes (independent of codec)
       chunk_enc.write( b.data(), b.size() );
 
       if( !have_cur )
@@ -107,7 +163,7 @@ chunk_package package_chunk( database& db,
          cur = segment_info();
          cur.segment_index = (uint32_t)pkg.segments.size();
          cur.start_height = num;
-         cur.codec = segment_codec_raw;
+         cur.codec = codec;
          have_cur = true;
       }
 
@@ -116,7 +172,6 @@ chunk_package package_chunk( database& db,
       if( !cur_bytes.empty() &&
           cur_bytes.size() + b.size() > max_segment_size )
       {
-         cur.end_height = num - 1;
          finalize_segment();
          cur_bytes.clear();
          have_cur = false;
@@ -127,26 +182,15 @@ chunk_package package_chunk( database& db,
 
       cur_bytes.insert( cur_bytes.end(), b.begin(), b.end() );
       cur.block_count++;
-      cur.end_height = num;
    }
 
    // finalize last segment
    if( have_cur && !cur_bytes.empty() )
    {
-      cur.end_height = end_height;
-      cur.stored_size = cur_bytes.size();
-      cur.uncompressed_size = cur_bytes.size();
-      {
-         fc::sha256::encoder seg_enc;
-         seg_enc.write( cur_bytes.data(), cur_bytes.size() );
-         cur.segment_hash = seg_enc.result();
-      }
-      pkg.segments.push_back( cur );
+      finalize_segment();
    }
 
-   {
-      pkg.chunk_hash = chunk_enc.result();
-   }
+   pkg.chunk_hash = chunk_enc.result();
    pkg.block_count = 0;
    for( const auto& s : pkg.segments )
       pkg.block_count += s.block_count;
@@ -159,7 +203,12 @@ optional<vector<char>> segment_bytes( database& db, const segment_info& seg )
    auto result = read_canonical_blocks( db, seg.start_height, seg.end_height );
    if( !result.first )
       return optional<vector<char>>();
-   return result.first;
+   return compress_segment( *result.first, seg.codec );
+}
+
+optional<vector<char>> segment_raw_bytes( database& db, const segment_info& seg )
+{
+   return read_canonical_blocks( db, seg.start_height, seg.end_height ).first;
 }
 
 } }

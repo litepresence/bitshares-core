@@ -25,7 +25,7 @@ bool verify_manifest( database& db, const chunk_manifest& manifest )
    if( manifest.segments.empty() )
       return false;
 
-   fc::sha256::encoder chunk_enc;
+   fc::sha256::encoder chunk_enc; // recomputes chunk_hash over canonical bytes
    uint32_t expected_index = 0;
    uint32_t total_blocks = 0;
 
@@ -36,19 +36,26 @@ bool verify_manifest( database& db, const chunk_manifest& manifest )
          return false;
       ++expected_index;
 
-      auto bytes = segment_bytes( db, seg );
-      if( !bytes )
+      // per-segment integrity: hash the stored (codec) bytes
+      auto stored = segment_bytes( db, seg );
+      if( !stored )
          return false; // segment unavailable or gap in block log
-
-      // per-segment integrity
+      if( stored->size() != seg.stored_size )
+         return false;
       {
          fc::sha256::encoder seg_enc;
-         seg_enc.write( bytes->data(), bytes->size() );
+         seg_enc.write( stored->data(), stored->size() );
          if( seg_enc.result() != seg.segment_hash )
             return false;
       }
 
-      chunk_enc.write( bytes->data(), bytes->size() );
+      // chunk hash over canonical uncompressed bytes
+      auto raw = segment_raw_bytes( db, seg );
+      if( !raw )
+         return false;
+      if( raw->size() != seg.uncompressed_size )
+         return false;
+      chunk_enc.write( raw->data(), raw->size() );
       total_blocks += seg.block_count;
    }
 

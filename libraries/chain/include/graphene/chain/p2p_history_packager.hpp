@@ -18,6 +18,13 @@ enum segment_codec : uint8_t
    segment_codec_zstd  = 2
 };
 
+/// Compress `raw` using `codec`. Raw and zlib are always available; zstd
+/// throws fc::exception unless zstd is linked.
+vector<char> compress_segment( const vector<char>& raw, segment_codec codec );
+
+/// Decompress `stored` (produced by compress_segment) back to canonical bytes.
+vector<char> decompress_segment( const vector<char>& stored, segment_codec codec );
+
 /// Metadata for one segment inside a chunk. The segment payload itself is
 /// re-read from the block log on demand (segment_bytes()) so the packager does
 /// not need to hold an entire chunk in memory.
@@ -27,7 +34,7 @@ struct segment_info
    uint32_t      start_height = 0;    // inclusive
    uint32_t      end_height = 0;      // inclusive
    uint32_t      block_count = 0;
-   uint64_t      stored_size = 0;     // byte length of stored (codec) bytes
+   uint64_t      stored_size = 0;     // byte length of stored (codec) bytes on wire
    uint64_t      uncompressed_size = 0;
    segment_codec codec = segment_codec_raw;
    fc::sha256    segment_hash;        // SHA256 over stored bytes
@@ -54,17 +61,22 @@ std::pair< optional<std::vector<char>>, uint32_t >
 read_canonical_blocks( database& db, uint32_t first, uint32_t last );
 
 /// Package blocks (start_height, end_height] into segments and a chunk.
-/// Segments are capped at max_segment_size bytes (stored). chunk_hash is
-/// computed over the canonical uncompressed concatenation.
+/// Segments contain whole blocks and are capped at max_segment_size stored
+/// bytes (an individual block larger than the target still gets its own
+/// segment). chunk_hash is computed over canonical uncompressed bytes.
 chunk_package package_chunk( database& db,
                              uint32_t chunk_index,
                              uint32_t start_height,
                              uint32_t end_height,
+                             segment_codec codec = segment_codec_raw,
                              uint64_t max_segment_size = 512 * 1024 );
 
 /// Re-read and return the stored (codec) bytes for one segment, reassembled
-/// from the block log.
+/// from the block log and compressed per seg.codec.
 optional<std::vector<char>> segment_bytes( database& db, const segment_info& seg );
+
+/// Return the decompressed canonical raw bytes for one segment.
+optional<std::vector<char>> segment_raw_bytes( database& db, const segment_info& seg );
 
 /// Return the packed raw bytes for a single block, or boost::none if pruned.
 optional<std::vector<char>> block_raw_bytes( database& db, uint32_t block_num );

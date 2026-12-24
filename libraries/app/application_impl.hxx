@@ -99,6 +99,13 @@ class application_impl : public net::node_delegate, public std::enable_shared_fr
 
       uint32_t get_oldest_retained_block_num() const override;
 
+      bool p2p_history_serving_enabled() const { return _p2p_history_enable_serving; }
+      uint32_t p2p_history_chunk_size() const { return _p2p_history_chunk_size; }
+
+      /// P2P block-history client: fetch and verify one chunk from peers, then
+      /// push blocks through push_block (PH-8). Called from a background sync thread.
+      bool sync_history_chunk( uint32_t start_height, uint32_t end_height );
+
       graphene::chain::chain_id_type get_chain_id()const override;
 
       /**
@@ -235,6 +242,11 @@ class application_impl : public net::node_delegate, public std::enable_shared_fr
 
       /// A string defined by the node operator, which can be retrieved via the login_api::get_info API
       string _node_info;
+
+      /// P2P block-history transport: whether this node serves retained blocks to peers (opt-in)
+      bool _p2p_history_enable_serving = false;
+      /// Number of maintenance-boundary anchors per chunk when serving (default 10)
+      uint32_t _p2p_history_chunk_size = 10;
 
       fc::serial_valve valve;
    };

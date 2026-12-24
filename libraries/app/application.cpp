@@ -30,6 +30,7 @@
 #include <graphene/chain/genesis_state.hpp>
 #include <graphene/chain/p2p_history_packager.hpp>
 #include <graphene/chain/p2p_history_manifest.hpp>
+#include <graphene/chain/p2p_history_client.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/types.hpp>
 
@@ -644,6 +645,17 @@ void application_impl::startup()
             ("d", _chain_db->rolling_window_days()) );
    }
 
+   // P2P history transport: opt-in serving of retained blocks to peers.
+   if( _options->count("p2p-history-enable-serving") > 0 &&
+       _options->at("p2p-history-enable-serving").as<bool>() )
+   {
+      _p2p_history_enable_serving = true;
+      if( _options->count("p2p-history-chunk-size") > 0 )
+         _p2p_history_chunk_size = _options->at("p2p-history-chunk-size").as<uint32_t>();
+      ilog( "P2P history serving enabled: ${s} anchors per chunk",
+            ("s", _p2p_history_chunk_size) );
+   }
+
    if( _options->count("state-snapshot") > 0 )
    {
       // Phase 2: boot from state snapshot instead of replaying from genesis (Phase 2)
@@ -903,6 +915,9 @@ message application_impl::get_item(const item_id& id)
 
 bool application_impl::has_chunk_manifest( uint32_t start_height, uint32_t end_height )
 { try {
+   // Serving is opt-in: never serve blocks unless explicitly enabled (PH-G14).
+   if( !_p2p_history_enable_serving )
+      return false;
    if( end_height <= start_height )
       return false;
    uint32_t oldest = _chain_db->oldest_retained_block_num();
@@ -986,6 +1001,108 @@ uint32_t application_impl::get_oldest_retained_block_num() const
 {
    return _chain_db->oldest_retained_block_num();
 }
+
+bool application_impl::sync_history_chunk( uint32_t start_height, uint32_t end_height )
+{ try {
+   if( !_p2p_network )
+      return false;
+   if( end_height <= start_height )
+      return false;
+
+   const fc::sha256 chain_id = _chain_db->get_chain_id();
+
+   // Find a peer that advertises chunk serving and covers our retained range.
+   auto peer = _p2p_network->find_chunk_serving_peer( start_height );
+   if( !peer )
+   {
+      wlog( "No chunk-serving peer available for chunk ${s}-${e}",
+            ("s", start_height)( "e", end_height ) );
+      return false;
+   }
+
+   // Step 1: request manifest
+   size_t manifest_req = _p2p_network->request_chunk_manifest( start_height, end_height );
+   auto manifest_promise = _p2p_network->take_history_promise( manifest_req );
+   message manifest_msg = manifest_promise->get_future().get();
+
+   chunk_manifest_response manifest_resp = manifest_msg.as<chunk_manifest_response>();
+   chunk_manifest manifest;
+   manifest.start_height = manifest_resp.start_height;
+   manifest.end_height = manifest_resp.end_height;
+   manifest.start_block_id = manifest_resp.start_block_id;
+   manifest.end_block_id = manifest_resp.end_block_id;
+   manifest.block_count = manifest_resp.block_count;
+   manifest.chunk_hash = manifest_resp.chunk_hash;
+   manifest.chain_id = chain_id;
+   manifest.segments.reserve( manifest_resp.segments.size() );
+   for( const auto& s : manifest_resp.segments )
+   {
+      segment_info seg;
+      seg.segment_index = s.segment_index;
+      seg.start_height = s.start_height;
+      seg.end_height = s.end_height;
+      seg.block_count = s.block_count;
+      seg.stored_size = s.stored_size;
+      seg.uncompressed_size = s.uncompressed_size;
+      seg.codec = (segment_codec)s.codec;
+      seg.segment_hash = s.segment_hash;
+      manifest.segments.push_back( seg );
+   }
+
+   // Step 2: verify manifest internally (endpoint binding)
+   auto tmp_manifest = fetch_and_verify_manifest( *_chain_db, chain_id, start_height, end_height,
+                                                  [&]( uint32_t s, uint32_t e ) -> optional<chunk_manifest> {
+                                                     return manifest;
+                                                  } );
+   if( !tmp_manifest )
+   {
+      wlog( "Manifest verification failed for chunk ${s}-${e}",
+            ("s", start_height)( "e", end_height ) );
+      return false;
+   }
+
+   // Step 3: fetch and verify each segment, then push blocks
+   auto fetch_segment = [&]( uint32_t s, uint32_t e, uint32_t index ) -> optional<std::vector<char>> {
+      size_t req = _p2p_network->request_segment( s, e, index );
+      auto prom = _p2p_network->take_history_promise( req );
+      message seg_msg = prom->get_future().get();
+      segment_response seg_resp = seg_msg.as<segment_response>();
+      return seg_resp.data;
+   };
+
+   auto result = fetch_and_verify_chunk( manifest, fetch_segment );
+   if( !result.success )
+   {
+      wlog( "Chunk verification failed for ${s}-${e}: ${err}",
+            ("s", start_height)( "e", end_height )( "err", result.error ) );
+      return false;
+   }
+
+   // Step 4: push each block through normal validation
+   // canonical_blocks is concatenated packed signed_block bytes; unpack each
+   fc::datastream<const char*> ds( result.canonical_blocks.data(), result.canonical_blocks.size() );
+   uint32_t pushed = 0;
+   while( ds.tellp() < (int64_t)result.canonical_blocks.size() )
+   {
+      try
+      {
+         signed_block blk;
+         fc::raw::unpack( ds, blk );
+         _chain_db->push_block( blk, 0 );
+         ++pushed;
+      }
+      catch( const fc::exception& e )
+      {
+         wlog( "Failed to push block at offset ${o}: ${e}",
+               ("o", (uint32_t)ds.tellp())( "e", e.to_detail_string() ) );
+         return false;
+      }
+   }
+
+   ilog( "Synced ${n} blocks from chunk ${s}-${e} via P2P history transport",
+         ("n", pushed)( "s", start_height )( "e", end_height ) );
+   return true;
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
 
 chain_id_type application_impl::get_chain_id() const
 {

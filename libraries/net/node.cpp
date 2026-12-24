@@ -25,6 +25,9 @@
 #include <iomanip>
 #include <deque>
 #include <unordered_set>
+#include <map>
+#include <memory>
+#include <future>
 #include <list>
 #include <forward_list>
 #include <iostream>
@@ -2802,8 +2805,17 @@ namespace graphene { namespace net { namespace detail {
                                                         const chunk_manifest_response& response )
     {
       VERIFY_CORRECT_THREAD();
-      // Client-side response correlation is handled by the application-layer
-      // p2p_history_client; here we only trace for diagnostics.
+      std::shared_ptr<std::promise<message>> p;
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         if( !_pending_history_requests.empty() )
+         {
+            p = _pending_history_requests.begin()->second;
+            _pending_history_requests.erase( _pending_history_requests.begin() );
+         }
+      }
+      if( p )
+         p->set_value( message( response ) );
       dlog( "Received chunk manifest response for chunk ${s}-${e}, ${n} segments",
             ("s", response.start_height)( "e", response.end_height )( "n", response.segments.size() ) );
     }
@@ -2826,6 +2838,80 @@ namespace graphene { namespace net { namespace detail {
       dlog( "Received segment response ${i} for chunk ${s}-${e} (${n} bytes)",
             ("i", response.segment_index)( "s", response.start_height )( "e", response.end_height )
             ( "n", response.data.size() ) );
+
+      std::shared_ptr<std::promise<message>> p;
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         if( !_pending_history_requests.empty() )
+         {
+            p = _pending_history_requests.begin()->second;
+            _pending_history_requests.erase( _pending_history_requests.begin() );
+         }
+      }
+      if( p )
+         p->set_value( message( response ) );
+    }
+
+    size_t node_impl::request_chunk_manifest( uint32_t start_height,
+                                                   uint32_t end_height )
+    {
+      VERIFY_CORRECT_THREAD();
+      auto peer = find_chunk_serving_peer( 0 ).get();
+      if( !peer )
+         FC_THROW_EXCEPTION( fc::key_not_found_exception, "no chunk-serving peer available" );
+      chunk_manifest_request request( start_height, end_height );
+      size_t request_id = _history_request_seq_counter++;
+      auto promise = std::make_shared<std::promise<message>>();
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         _pending_history_requests[request_id] = promise;
+      }
+      peer->send_message( message( request ) );
+      return request_id;
+    }
+
+    size_t node_impl::request_segment( uint32_t start_height,
+                                            uint32_t end_height, uint32_t segment_index )
+    {
+      VERIFY_CORRECT_THREAD();
+      auto peer = find_chunk_serving_peer( 0 ).get();
+      if( !peer )
+         FC_THROW_EXCEPTION( fc::key_not_found_exception, "no chunk-serving peer available" );
+      segment_request request( start_height, end_height, segment_index );
+      size_t request_id = _history_request_seq_counter++;
+      auto promise = std::make_shared<std::promise<message>>();
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         _pending_history_requests[request_id] = promise;
+      }
+      peer->send_message( message( request ) );
+      return request_id;
+    }
+
+    std::shared_ptr<std::promise<graphene::net::message>> node_impl::take_history_promise( size_t request_id )
+    {
+      fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+      auto it = _pending_history_requests.find( request_id );
+      if( it == _pending_history_requests.end() )
+         return std::shared_ptr<std::promise<graphene::net::message>>();
+      auto p = it->second;
+      _pending_history_requests.erase( it );
+      return p;
+    }
+
+    peer_connection_ptr node_impl::find_chunk_serving_peer( uint32_t oldest_retained_block_num )
+    {
+      fc::scoped_lock<fc::mutex> lock( _active_connections.get_mutex() );
+      for( const peer_connection_ptr& peer : _active_connections )
+      {
+         if( peer->serves_p2p_history_chunk &&
+             peer->oldest_retained_block_num &&
+             *peer->oldest_retained_block_num <= oldest_retained_block_num )
+         {
+            return peer;
+         }
+      }
+      return peer_connection_ptr();
     }
 
     void node_impl::on_item_ids_inventory_message(peer_connection* originating_peer, const item_ids_inventory_message& item_ids_inventory_message_received)
@@ -5278,6 +5364,27 @@ namespace graphene { namespace net { namespace detail {
   fc::variant_object node::get_call_statistics() const
   {
     INVOKE_IN_IMPL(get_call_statistics);
+  }
+
+  size_t node::request_chunk_manifest( uint32_t start_height, uint32_t end_height ) const
+  {
+    INVOKE_IN_IMPL(request_chunk_manifest, start_height, end_height);
+  }
+
+  size_t node::request_segment( uint32_t start_height, uint32_t end_height,
+                                uint32_t segment_index ) const
+  {
+    INVOKE_IN_IMPL(request_segment, start_height, end_height, segment_index);
+  }
+
+  std::shared_ptr<std::promise<message>> node::take_history_promise( size_t request_id ) const
+  {
+    INVOKE_IN_IMPL(take_history_promise, request_id);
+  }
+
+  peer_connection_ptr node::find_chunk_serving_peer( uint32_t oldest_retained_block_num ) const
+  {
+    INVOKE_IN_IMPL(find_chunk_serving_peer, oldest_retained_block_num);
   }
 
   fc::variant_object node::network_get_info() const

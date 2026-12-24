@@ -23,10 +23,13 @@
  */
 
 #include <graphene/app/database_api.hpp>
+#include <graphene/app/archive_tier.hpp>
 
 #include "database_api_impl.hxx"
 
 #include <graphene/app/util.hpp>
+
+#include <memory>
 #include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
@@ -271,10 +274,18 @@ optional<maybe_signed_block_header> database_api::get_block_header(
 optional<maybe_signed_block_header> database_api_impl::get_block_header(
             uint32_t block_num, bool with_witness_signature )const
 {
-   check_pruned( block_num );
    auto result = _db.fetch_block_by_number(block_num);
    if(result)
       return maybe_signed_block_header( *result, with_witness_signature );
+
+   if(block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   {
+      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+      auto fetch_result = client->fetch_block_by_number(block_num);
+      if(fetch_result.found)
+         return maybe_signed_block_header( fetch_result.value, with_witness_signature );
+      check_pruned(block_num);
+   }
    return {};
 }
 
@@ -303,8 +314,19 @@ optional<signed_block> database_api::get_block(uint32_t block_num)const
 
 optional<signed_block> database_api_impl::get_block(uint32_t block_num)const
 {
-   check_pruned( block_num );
-   return _db.fetch_block_by_number(block_num);
+   auto result = _db.fetch_block_by_number(block_num);
+   if(result)
+      return result;
+
+   if(block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   {
+      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+      auto fetch_result = client->fetch_block_by_number(block_num);
+      if(fetch_result.found)
+         return fetch_result.value;
+      check_pruned(block_num);
+   }
+   return {};
 }
 
 processed_transaction database_api::get_transaction( uint32_t block_num, uint32_t trx_in_block )const
@@ -323,8 +345,16 @@ optional<signed_transaction> database_api::get_recent_transaction_by_id( const t
 
 processed_transaction database_api_impl::get_transaction(uint32_t block_num, uint32_t trx_num)const
 {
-   check_pruned( block_num );
    auto opt_block = _db.fetch_block_by_number(block_num);
+   if(!opt_block && block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   {
+      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+      auto fetch_result = client->fetch_block_by_number(block_num);
+      if(fetch_result.found)
+         opt_block = fetch_result.value;
+   }
+   if(!opt_block)
+      check_pruned(block_num);
    FC_ASSERT( opt_block );
    FC_ASSERT( opt_block->transactions.size() > trx_num );
    return opt_block->transactions[trx_num];

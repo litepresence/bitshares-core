@@ -807,6 +807,11 @@ namespace graphene { namespace chain {
          void set_archive_tier_url( const std::string& url ) { _archive_tier_url = url; }
          const std::string& archive_tier_url() const { return _archive_tier_url; }
 
+         /// Rolling window in days. 0 means disabled; pruning uses static
+         /// --oldest-trusted-pin instead. Mutually exclusive with pin.
+         void set_rolling_window_days( uint32_t days ) { _rolling_window_days = days; }
+         uint32_t rolling_window_days() const { return _rolling_window_days; }
+
          /// Oldest block number this node can still serve. 1 when not pruning.
          uint32_t oldest_retained_block_num() const;
 
@@ -829,6 +834,7 @@ namespace graphene { namespace chain {
          bool _enable_pruning = false;
          uint32_t _oldest_trusted_pin = 0;
          uint32_t _pruning_reorg_margin = GRAPHENE_MAX_UNDO_HISTORY;
+         uint32_t _rolling_window_days = 0;
          std::string _archive_tier_url;
          std::map<std::string, history_pruner_type> _history_pruners;
 

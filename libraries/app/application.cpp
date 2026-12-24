@@ -622,6 +622,23 @@ void application_impl::startup()
             ("p", _chain_db->oldest_trusted_pin())("m", _chain_db->pruning_reorg_margin()) );
    }
 
+   // Phase 3 rolling window: prune below a boundary that advances with head,
+   // snapped to pinned anchors (mutually exclusive with --oldest-trusted-pin).
+   if( _options->count("rolling-window-days") > 0 &&
+       _options->at("rolling-window-days").as<uint32_t>() > 0 )
+   {
+      FC_ASSERT( _options->count("oldest-trusted-pin") == 0,
+                 "--rolling-window-days and --oldest-trusted-pin are mutually exclusive" );
+      _chain_db->set_rolling_window_days( _options->at("rolling-window-days").as<uint32_t>() );
+      if( _options->count("pruning-reorg-margin") > 0 )
+         _chain_db->set_pruning_reorg_margin( _options->at("pruning-reorg-margin").as<uint32_t>() );
+      if( _options->count("archive-tier-url") > 0 )
+         _chain_db->set_archive_tier_url( _options->at("archive-tier-url").as<std::string>() );
+      _chain_db->enable_pruning();
+      ilog( "Rolling pruned window enabled: ${d} days below head, snapped to pinned anchors",
+            ("d", _chain_db->rolling_window_days()) );
+   }
+
    if( _options->count("state-snapshot") > 0 )
    {
       // Phase 2: boot from state snapshot instead of replaying from genesis (Phase 2)

@@ -320,6 +320,69 @@ std::string check_pruning_invariants(database& db, uint32_t oldest_trusted_pin)
    return "";
 }
 
+/// Rolling window support (§4 of ROLLING_SPEC.md)
+
+/// Find the highest pinned anchor at or below cutoff_height.
+/// Uses the by_anchor_height index (ordered_unique on creation_height).
+/// Returns the anchor's creation_height, or none if no pinned anchor
+/// exists at or below cutoff_height.
+boost::optional<uint32_t> get_highest_pinned_anchor_at_or_below(
+   database& db, uint32_t cutoff_height )
+{
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   const auto& by_height = anchor_idx.indices().get< by_anchor_height >();
+
+   auto itr = by_height.upper_bound( cutoff_height );
+   if( itr == by_height.begin() )
+      return boost::none; // no anchor at or below cutoff
+
+   --itr; // highest anchor at or below cutoff
+
+   // Walk backward until we find a pinned anchor
+   while( true )
+   {
+      if( itr->is_pinned )
+         return itr->creation_height;
+      if( itr == by_height.begin() )
+         return boost::none;
+      --itr;
+   }
+}
+
+/// Compute the effective pruning pin for a rolling window of window_days.
+/// Walks back window_days anchors via by_anchor_height (zero full-block
+/// loads), then finds the highest pinned anchor at or below that cutoff.
+/// Returns 0 if no pinned anchor exists within the window (no pruning
+/// this cycle).
+uint32_t compute_rolling_pin( database& db, uint32_t head_block_num, uint32_t window_days )
+{
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   const auto& by_height = anchor_idx.indices().get< by_anchor_height >();
+
+   // Find the highest anchor at or below head_block_num()
+   auto itr = by_height.upper_bound( head_block_num );
+   if( itr == by_height.begin() )
+      return 0; // no anchors exist yet
+
+   --itr; // latest anchor at or below head
+
+   // Walk back window_days anchors to find the cutoff anchor
+   for( uint32_t i = 0; i < window_days; ++i )
+   {
+      if( itr == by_height.begin() )
+         return 0; // not enough anchors in the window
+      --itr;
+   }
+
+   uint32_t cutoff_height = itr->creation_height;
+
+   auto pinned = get_highest_pinned_anchor_at_or_below( db, cutoff_height );
+   if( !pinned )
+      return 0; // no pinned anchor in the window
+
+   return *pinned;
+}
+
 /// Verify pruning did not corrupt state.
 bool verify_post_prune_integrity(database& db)
 {

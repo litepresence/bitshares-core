@@ -110,6 +110,7 @@ int main(int argc, char** argv) {
             ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
             ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
             ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety")
+            ("rolling-window-days", bpo::value<uint32_t>()->default_value(0), "Retain roughly N days of block/history below head, snapped to pinned anchors (rolling window, mutually exclusive with --oldest-trusted-pin)")
             ("archive-tier-url", bpo::value<std::string>(), "Base URL of archive tier serving pruned history (optional)");
 
       cli.add_options()
@@ -117,6 +118,7 @@ int main(int argc, char** argv) {
             ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
             ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
             ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety")
+            ("rolling-window-days", bpo::value<uint32_t>()->default_value(0), "Retain roughly N days of block/history below head, snapped to pinned anchors (rolling window, mutually exclusive with --oldest-trusted-pin)")
             ("archive-tier-url", bpo::value<std::string>(), "Base URL of archive tier serving pruned history (optional)");
 
       cfg_options.add_options()

@@ -33,6 +33,7 @@
 #include <graphene/chain/cse_field_table.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pruning_policy.hpp>
 #include <graphene/chain/state_mmr.hpp>
 
 #include <graphene/chain/account_object.hpp>
@@ -1639,7 +1640,24 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 
    // Phase 3: prune below pinned anchors (opt-in, never mandatory)
    if ( pruning_enabled() )
-      prune_database();
+   {
+      if ( _rolling_window_days > 0 )
+      {
+         // Rolling window: recompute the effective pin from pinned anchors
+         // at each maintenance boundary. Skip if no pinned anchor in window.
+         uint32_t effective_pin =
+            cse::compute_rolling_pin( *this, head_block_num(), _rolling_window_days );
+         if ( effective_pin > 0 )
+         {
+            set_oldest_trusted_pin( effective_pin );
+            prune_database();
+         }
+      }
+      else
+      {
+         prune_database();
+      }
+   }
 
    // process_budget needs to run at the bottom because
    //   it needs to know the next_maintenance_time

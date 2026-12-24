@@ -31,6 +31,8 @@
 #include <map>
 #include <string>
 
+#include <boost/optional/optional.hpp>
+
 #include <graphene/protocol/object_id.hpp>
 #include <fc/crypto/sha256.hpp>
 
@@ -92,6 +94,21 @@ std::set<graphene::db::object_id_type> compute_database_reference_closure(
 /// Check if pruning would violate any invariant
 /// Returns empty string if safe, error message if violated
 std::string check_pruning_invariants(database& db, uint32_t oldest_trusted_pin);
+
+/// Rolling window support (§4 of ROLLING_SPEC.md)
+
+/// Find the highest pinned anchor at or below cutoff_height.
+/// Uses the by_anchor_height index (ordered_unique on creation_height).
+/// Returns the anchor's creation_height, or none if no pinned anchor
+/// exists at or below cutoff_height.
+boost::optional<uint32_t> get_highest_pinned_anchor_at_or_below(
+   database& db, uint32_t cutoff_height );
+
+/// Compute the effective pruning pin for a rolling window of window_days.
+/// Walks back window_days anchors via by_anchor_height, then finds the
+/// highest pinned anchor at or below that cutoff. Returns 0 if no pinned
+/// anchor exists within the window (no pruning this cycle).
+uint32_t compute_rolling_pin( database& db, uint32_t head_block_num, uint32_t window_days );
 
 /// Verify pruning didn't corrupt state
 /// Returns true if state is consistent after pruning

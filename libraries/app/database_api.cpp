@@ -278,12 +278,15 @@ optional<maybe_signed_block_header> database_api_impl::get_block_header(
    if(result)
       return maybe_signed_block_header( *result, with_witness_signature );
 
-   if(block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   if(block_num < _db.oldest_retained_block_num())
    {
-      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
-      auto fetch_result = client->fetch_block_by_number(block_num);
-      if(fetch_result.found)
-         return maybe_signed_block_header( fetch_result.value, with_witness_signature );
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return maybe_signed_block_header( fetch_result.value, with_witness_signature );
+      }
       check_pruned(block_num);
    }
    return {};
@@ -318,12 +321,15 @@ optional<signed_block> database_api_impl::get_block(uint32_t block_num)const
    if(result)
       return result;
 
-   if(block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   if(block_num < _db.oldest_retained_block_num())
    {
-      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
-      auto fetch_result = client->fetch_block_by_number(block_num);
-      if(fetch_result.found)
-         return fetch_result.value;
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return fetch_result.value;
+      }
       check_pruned(block_num);
    }
    return {};

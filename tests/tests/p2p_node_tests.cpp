@@ -245,6 +245,28 @@ public:
       ilog( "${name} get_current_block_interval_in_seconds was called", ("name",node_name) );
       return 0;
    }
+   // P2P block-history transport stubs (test delegate does not serve chunks)
+   bool has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+   {
+      return false;
+   }
+   graphene::net::message get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+   {
+      return graphene::net::message();
+   }
+   bool has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+   {
+      return false;
+   }
+   graphene::net::message get_segment( uint32_t start_height, uint32_t end_height,
+                                       uint32_t segment_index )
+   {
+      return graphene::net::message();
+   }
+   uint32_t get_oldest_retained_block_num() const
+   {
+      return 0;
+   }
 };
 
 class test_node : public graphene::net::node

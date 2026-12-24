@@ -31,6 +31,15 @@ namespace graphene { namespace chain {
    struct index_entry;
    using namespace graphene::protocol;
 
+   /// Metadata for a raw block entry in the block log. Returned without
+   /// deserializing the block body.
+   struct raw_block_info
+   {
+      uint64_t   block_pos = 0;   // byte offset in "blocks" file
+      uint32_t   block_size = 0;  // byte length of packed signed_block
+      block_id_type block_id;     // id from the index entry
+   };
+
    class block_database 
    {
       public:
@@ -51,6 +60,14 @@ namespace graphene { namespace chain {
          block_id_type          fetch_block_id( uint32_t block_num )const;
          optional<signed_block> fetch_optional( const block_id_type& id )const;
          optional<signed_block> fetch_by_number( uint32_t block_num )const;
+         /// Return the packed signed_block bytes with no deserialization.
+         /// boost::none when the entry is absent or logically pruned
+         /// (block_size == 0).
+         optional<vector<char>> fetch_raw_block( uint32_t block_num )const;
+         /// Return index metadata (block_pos, block_size, block_id) without
+         /// reading or unpacking the block body.
+         optional<raw_block_info> raw_block_pos_and_size( uint32_t block_num )const;
+
          optional<signed_block> last()const;
          optional<block_id_type> last_id()const;
          size_t                 blocks_current_position()const;

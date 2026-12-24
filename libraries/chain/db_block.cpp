@@ -84,6 +84,16 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
       return _block_id_to_block.fetch_by_number(num);
 }
 
+optional<vector<char>> database::fetch_raw_block( uint32_t num )const
+{
+   return _block_id_to_block.fetch_raw_block( num );
+}
+
+optional<raw_block_info> database::raw_block_pos_and_size( uint32_t num )const
+{
+   return _block_id_to_block.raw_block_pos_and_size( num );
+}
+
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const
 {
    auto& index = get_index_type<transaction_index>().indices().get<by_trx_id>();

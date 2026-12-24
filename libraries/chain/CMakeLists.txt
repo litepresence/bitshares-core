@@ -90,6 +90,8 @@ add_library( graphene_chain
 
              block_database.cpp
 
+             p2p_history_packager.cpp
+
              is_authorized_asset.cpp
 
              ${HEADERS}

@@ -76,6 +76,19 @@ target_link_libraries( api_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS}
 add_executable( rolling_pruning_test cse_vectors/rolling_pruning_test.cpp )
 target_link_libraries( rolling_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
 
+# P2P history transport conformance tests
+add_executable( p2p_history_packaging_test cse_vectors/p2p_history_packaging_test.cpp )
+target_link_libraries( p2p_history_packaging_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_manifest_test cse_vectors/p2p_history_manifest_test.cpp )
+target_link_libraries( p2p_history_manifest_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_compression_test cse_vectors/p2p_history_compression_test.cpp )
+target_link_libraries( p2p_history_compression_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_p2p_test cse_vectors/p2p_history_p2p_test.cpp )
+target_link_libraries( p2p_history_p2p_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
 add_test( NAME cse_vectors COMMAND cse_vectors_test )
 add_test( NAME state_mmr COMMAND state_mmr_test )
 add_test( NAME snapshot_format COMMAND snapshot_format_test )
@@ -85,5 +98,9 @@ add_test( NAME sync_protocol COMMAND sync_protocol_test )
 add_test( NAME seed_pruning COMMAND seed_pruning_test )
 add_test( NAME api_pruning COMMAND api_pruning_test )
 add_test( NAME rolling_pruning COMMAND rolling_pruning_test )
+add_test( NAME p2p_history_packaging COMMAND p2p_history_packaging_test )
+add_test( NAME p2p_history_manifest COMMAND p2p_history_manifest_test )
+add_test( NAME p2p_history_compression COMMAND p2p_history_compression_test )
+add_test( NAME p2p_history_p2p COMMAND p2p_history_p2p_test )
 
 add_subdirectory( generate_empty_blocks )

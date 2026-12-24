@@ -30,6 +30,6 @@ chunk_manifest generate_manifest( const chunk_package& pkg,
 /// Verify a manifest by re-reading every segment from the block log and
 /// recomputing per-segment hashes and chunk_hash. Returns false (never throws)
 /// on any mismatch so the caller can fail closed.
-bool verify_manifest( database& db, const chunk_manifest& manifest );
+bool verify_manifest( block_database& bdb, const chunk_manifest& manifest );
 
 } }

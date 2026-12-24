@@ -46,8 +46,7 @@ optional<chunk_manifest> fetch_and_verify_manifest( database& db,
 // Fails closed on the first mismatch (tampered segment, wrong hash, missing
 // segment). The receiver must still run each block through database::push_block
 // before accepting it as canonical (PH-G13).
-chunk_fetch_result fetch_and_verify_chunk( database& db,
-                                           const chunk_manifest& manifest,
+chunk_fetch_result fetch_and_verify_chunk( const chunk_manifest& manifest,
                                            fetch_segment_fn fetch_segment );
 
 } }

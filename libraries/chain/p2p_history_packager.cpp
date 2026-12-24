@@ -155,9 +155,6 @@ chunk_package package_chunk( block_database& bdb,
                              "block ${n} in chunk range is missing or pruned", ("n", num) );
       const auto& b = *bytes;
 
-      // chunk hash over canonical uncompressed bytes (independent of codec)
-      chunk_enc.write( b.data(), b.size() );
-
       if( !have_cur )
       {
          cur = segment_info();
@@ -179,6 +176,10 @@ chunk_package package_chunk( block_database& bdb,
          --num;
          continue;
       }
+
+      // chunk hash over canonical uncompressed bytes (independent of codec),
+      // written exactly once per block when it is added to the current segment
+      chunk_enc.write( b.data(), b.size() );
 
       cur_bytes.insert( cur_bytes.end(), b.begin(), b.end() );
       cur.block_count++;

@@ -57,8 +57,7 @@ optional<chunk_manifest> fetch_and_verify_manifest( database& db,
    return manifest;
 }
 
-chunk_fetch_result fetch_and_verify_chunk( database& db,
-                                           const chunk_manifest& manifest,
+chunk_fetch_result fetch_and_verify_chunk( const chunk_manifest& manifest,
                                            fetch_segment_fn fetch_segment )
 {
    chunk_fetch_result result;

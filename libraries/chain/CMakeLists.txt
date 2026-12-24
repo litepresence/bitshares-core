@@ -92,6 +92,7 @@ add_library( graphene_chain
 
              p2p_history_packager.cpp
              p2p_history_manifest.cpp
+             p2p_history_client.cpp
 
              is_authorized_asset.cpp
 

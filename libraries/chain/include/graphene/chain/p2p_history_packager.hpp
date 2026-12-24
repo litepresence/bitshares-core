@@ -58,13 +58,13 @@ struct chunk_package
 /// one contiguous canonical buffer. Missing/pruned entries stop iteration and
 /// return boost::none with `last_available` set to the highest block read.
 std::pair< optional<std::vector<char>>, uint32_t >
-read_canonical_blocks( database& db, uint32_t first, uint32_t last );
+read_canonical_blocks( block_database& bdb, uint32_t first, uint32_t last );
 
 /// Package blocks (start_height, end_height] into segments and a chunk.
 /// Segments contain whole blocks and are capped at max_segment_size stored
 /// bytes (an individual block larger than the target still gets its own
 /// segment). chunk_hash is computed over canonical uncompressed bytes.
-chunk_package package_chunk( database& db,
+chunk_package package_chunk( block_database& bdb,
                              uint32_t chunk_index,
                              uint32_t start_height,
                              uint32_t end_height,
@@ -73,12 +73,12 @@ chunk_package package_chunk( database& db,
 
 /// Re-read and return the stored (codec) bytes for one segment, reassembled
 /// from the block log and compressed per seg.codec.
-optional<std::vector<char>> segment_bytes( database& db, const segment_info& seg );
+optional<std::vector<char>> segment_bytes( block_database& bdb, const segment_info& seg );
 
 /// Return the decompressed canonical raw bytes for one segment.
-optional<std::vector<char>> segment_raw_bytes( database& db, const segment_info& seg );
+optional<std::vector<char>> segment_raw_bytes( block_database& bdb, const segment_info& seg );
 
 /// Return the packed raw bytes for a single block, or boost::none if pruned.
-optional<std::vector<char>> block_raw_bytes( database& db, uint32_t block_num );
+optional<std::vector<char>> block_raw_bytes( block_database& bdb, uint32_t block_num );
 
 } }

@@ -819,6 +819,9 @@ namespace graphene { namespace chain {
          /// Oldest block number this node can still serve. 1 when not pruning.
          uint32_t oldest_retained_block_num() const;
 
+         /// Access to the durable block log (used by p2p history serving).
+         block_database& block_db() { return _block_id_to_block; }
+
          /// Logically truncate the block log below below_block_num.
          /// Returns the number of block entries removed.
          uint64_t prune_block_log( uint32_t below_block_num );

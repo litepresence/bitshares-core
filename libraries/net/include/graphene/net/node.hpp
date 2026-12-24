@@ -111,6 +111,14 @@ namespace graphene { namespace net {
           */
          virtual message get_item( const item_id& id ) = 0;
 
+         // P2P block-history transport (see P2P_HISTORY_SPEC.md)
+         virtual bool has_chunk_manifest( uint32_t start_height, uint32_t end_height ) = 0;
+         virtual message get_chunk_manifest( uint32_t start_height, uint32_t end_height ) = 0;
+         virtual bool has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) = 0;
+         virtual message get_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) = 0;
+
+         virtual uint32_t get_oldest_retained_block_num() const = 0;
+
          virtual chain_id_type get_chain_id()const = 0;
 
          /**

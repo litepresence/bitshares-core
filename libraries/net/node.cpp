@@ -1439,6 +1439,22 @@ namespace graphene { namespace net { namespace detail {
         break;
       case core_message_type_enum::get_current_connections_reply_message_type:
         break;
+      case core_message_type_enum::chunk_manifest_request_message_type:
+        on_chunk_manifest_request_message( originating_peer,
+                                           received_message.as<chunk_manifest_request>() );
+        break;
+      case core_message_type_enum::chunk_manifest_response_message_type:
+        on_chunk_manifest_response_message( originating_peer,
+                                            received_message.as<chunk_manifest_response>() );
+        break;
+      case core_message_type_enum::segment_request_message_type:
+        on_segment_request_message( originating_peer,
+                                    received_message.as<segment_request>() );
+        break;
+      case core_message_type_enum::segment_response_message_type:
+        on_segment_response_message( originating_peer,
+                                     received_message.as<segment_response>() );
+        break;
 
       default:
         // ignore any message in between core_message_type_first and _last that we don't handle above
@@ -1481,6 +1497,10 @@ namespace graphene { namespace net { namespace detail {
       user_data["last_known_block_number"] = _delegate->get_block_number(head_block_id);
       user_data["last_known_block_time"] = _delegate->get_block_time(head_block_id);
 
+      // P2P block-history transport capability and retained range (P2P_HISTORY_SPEC.md)
+      user_data["p2p_history_serves_chunk"] = true;
+      user_data["oldest_retained_block_num"] = _delegate->get_oldest_retained_block_num();
+
       if (!_hard_fork_block_numbers.empty())
         user_data["last_known_fork_block_number"] = _hard_fork_block_numbers.back();
 
@@ -1508,6 +1528,10 @@ namespace graphene { namespace net { namespace detail {
         originating_peer->node_id = user_data["node_id"].as<node_id_t>(1);
       if (user_data.contains("last_known_fork_block_number"))
         originating_peer->last_known_fork_block_number = user_data["last_known_fork_block_number"].as<uint32_t>(1);
+      if (user_data.contains("p2p_history_serves_chunk"))
+        originating_peer->serves_p2p_history_chunk = user_data["p2p_history_serves_chunk"].as<bool>(false);
+      if (user_data.contains("oldest_retained_block_num"))
+        originating_peer->oldest_retained_block_num = user_data["oldest_retained_block_num"].as<uint32_t>(0);
     }
 
    void node_impl::on_hello_message( peer_connection* originating_peer, const hello_message& hello_message_received )
@@ -2762,6 +2786,46 @@ namespace graphene { namespace net { namespace detail {
       }
 
       dlog("Peer doesn't have an item we're looking for, which is fine because we weren't looking for it");
+    }
+
+    void node_impl::on_chunk_manifest_request_message( peer_connection* originating_peer,
+                                                       const chunk_manifest_request& request )
+    {
+      VERIFY_CORRECT_THREAD();
+      if( !_delegate )
+         return;
+      message response = _delegate->get_chunk_manifest( request.start_height, request.end_height );
+      originating_peer->send_message( response );
+    }
+
+    void node_impl::on_chunk_manifest_response_message( peer_connection* originating_peer,
+                                                        const chunk_manifest_response& response )
+    {
+      VERIFY_CORRECT_THREAD();
+      // Client-side response correlation is handled by the application-layer
+      // p2p_history_client; here we only trace for diagnostics.
+      dlog( "Received chunk manifest response for chunk ${s}-${e}, ${n} segments",
+            ("s", response.start_height)( "e", response.end_height )( "n", response.segments.size() ) );
+    }
+
+    void node_impl::on_segment_request_message( peer_connection* originating_peer,
+                                                const segment_request& request )
+    {
+      VERIFY_CORRECT_THREAD();
+      if( !_delegate )
+         return;
+      message response = _delegate->get_segment( request.start_height, request.end_height,
+                                                 request.segment_index );
+      originating_peer->send_message( response );
+    }
+
+    void node_impl::on_segment_response_message( peer_connection* originating_peer,
+                                                 const segment_response& response )
+    {
+      VERIFY_CORRECT_THREAD();
+      dlog( "Received segment response ${i} for chunk ${s}-${e} (${n} bytes)",
+            ("i", response.segment_index)( "s", response.start_height )( "e", response.end_height )
+            ( "n", response.data.size() ) );
     }
 
     void node_impl::on_item_ids_inventory_message(peer_connection* originating_peer, const item_ids_inventory_message& item_ids_inventory_message_received)
@@ -5417,6 +5481,33 @@ namespace graphene { namespace net { namespace detail {
     uint8_t statistics_gathering_node_delegate_wrapper::get_current_block_interval_in_seconds() const
     {
       INVOKE_AND_COLLECT_STATISTICS(get_current_block_interval_in_seconds);
+    }
+
+    bool statistics_gathering_node_delegate_wrapper::has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(has_chunk_manifest, start_height, end_height);
+    }
+
+    message statistics_gathering_node_delegate_wrapper::get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_chunk_manifest, start_height, end_height);
+    }
+
+    bool statistics_gathering_node_delegate_wrapper::has_segment( uint32_t start_height, uint32_t end_height,
+                                                                  uint32_t segment_index )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(has_segment, start_height, end_height, segment_index);
+    }
+
+    message statistics_gathering_node_delegate_wrapper::get_segment( uint32_t start_height, uint32_t end_height,
+                                                                     uint32_t segment_index )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_segment, start_height, end_height, segment_index);
+    }
+
+    uint32_t statistics_gathering_node_delegate_wrapper::get_oldest_retained_block_num() const
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_oldest_retained_block_num);
     }
 
 #undef INVOKE_AND_COLLECT_STATISTICS

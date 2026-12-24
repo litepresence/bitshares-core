@@ -28,6 +28,8 @@
 
 #include <graphene/chain/db_with.hpp>
 #include <graphene/chain/genesis_state.hpp>
+#include <graphene/chain/p2p_history_packager.hpp>
+#include <graphene/chain/p2p_history_manifest.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/types.hpp>
 
@@ -68,6 +70,9 @@ using net::item_id;
 using net::message;
 using net::block_message;
 using net::trx_message;
+using net::chunk_manifest_response;
+using net::segment_summary;
+using net::segment_response;
 
 using chain::block_header;
 using chain::signed_block_header;
@@ -895,6 +900,92 @@ message application_impl::get_item(const item_id& id)
    }
    return trx_message( _chain_db->get_recent_transaction( id.item_hash ) );
 } FC_CAPTURE_AND_RETHROW( (id) ) } // GCOVR_EXCL_LINE
+
+bool application_impl::has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+{ try {
+   if( end_height <= start_height )
+      return false;
+   uint32_t oldest = _chain_db->oldest_retained_block_num();
+   // Never serve below the retained boundary (PH-G14).
+   if( start_height + 1 < oldest )
+      return false;
+   for( uint32_t num = start_height + 1; num <= end_height; ++num )
+      if( !_chain_db->fetch_raw_block( num ) )
+         return false;
+   return true;
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
+
+message application_impl::get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+{ try {
+   if( !has_chunk_manifest( start_height, end_height ) )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "chunk ${s}-${e} is not available on this node", ("s", start_height)( "e", end_height ) );
+
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   graphene::chain::chunk_manifest manifest = graphene::chain::generate_manifest( pkg, _chain_db->get_chain_id() );
+
+   chunk_manifest_response response;
+   response.start_height = manifest.start_height;
+   response.end_height = manifest.end_height;
+   response.start_block_id = manifest.start_block_id;
+   response.end_block_id = manifest.end_block_id;
+   response.block_count = manifest.block_count;
+   response.chunk_hash = manifest.chunk_hash;
+   response.segments.reserve( manifest.segments.size() );
+   for( const auto& seg : manifest.segments )
+   {
+      segment_summary summary;
+      summary.segment_index = seg.segment_index;
+      summary.start_height = seg.start_height;
+      summary.end_height = seg.end_height;
+      summary.block_count = seg.block_count;
+      summary.stored_size = seg.stored_size;
+      summary.uncompressed_size = seg.uncompressed_size;
+      summary.codec = seg.codec;
+      summary.segment_hash = seg.segment_hash;
+      response.segments.push_back( summary );
+   }
+   return message( response );
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
+
+bool application_impl::has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+{ try {
+   if( !has_chunk_manifest( start_height, end_height ) )
+      return false;
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   return segment_index < pkg.segments.size();
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height)(segment_index) ) }
+
+message application_impl::get_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+{ try {
+   if( !has_segment( start_height, end_height, segment_index ) )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "segment ${i} of chunk ${s}-${e} is not available on this node",
+                          ("i", segment_index)( "s", start_height )( "e", end_height ) );
+
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   const auto& seg = pkg.segments.at( segment_index );
+   auto stored = graphene::chain::segment_bytes( _chain_db->block_db(), seg );
+   if( !stored )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "segment ${i} of chunk ${s}-${e} could not be read",
+                          ("i", segment_index)( "s", start_height )( "e", end_height ) );
+
+   segment_response response;
+   response.start_height = seg.start_height;
+   response.end_height = seg.end_height;
+   response.segment_index = seg.segment_index;
+   response.data = std::move( *stored );
+   return message( response );
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height)(segment_index) ) }
+
+uint32_t application_impl::get_oldest_retained_block_num() const
+{
+   return _chain_db->oldest_retained_block_num();
+}
 
 chain_id_type application_impl::get_chain_id() const
 {

@@ -90,6 +90,15 @@ class application_impl : public net::node_delegate, public std::enable_shared_fr
        */
       graphene::net::message get_item(const graphene::net::item_id& id) override;
 
+      // P2P block-history transport (see P2P_HISTORY_SPEC.md)
+      bool has_chunk_manifest(uint32_t start_height, uint32_t end_height) override;
+      graphene::net::message get_chunk_manifest(uint32_t start_height, uint32_t end_height) override;
+      bool has_segment(uint32_t start_height, uint32_t end_height, uint32_t segment_index) override;
+      graphene::net::message get_segment(uint32_t start_height, uint32_t end_height,
+                                         uint32_t segment_index) override;
+
+      uint32_t get_oldest_retained_block_num() const override;
+
       graphene::chain::chain_id_type get_chain_id()const override;
 
       /**

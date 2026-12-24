@@ -59,13 +59,13 @@ vector<char> decompress_segment( const vector<char>& stored, segment_codec codec
    FC_THROW_EXCEPTION( fc::exception, "unknown segment codec" );
 }
 
-optional<vector<char>> block_raw_bytes( database& db, uint32_t block_num )
+optional<vector<char>> block_raw_bytes( block_database& bdb, uint32_t block_num )
 {
-   return db.fetch_raw_block( block_num );
+   return bdb.fetch_raw_block( block_num );
 }
 
 std::pair< optional<vector<char>>, uint32_t >
-read_canonical_blocks( database& db, uint32_t first, uint32_t last )
+read_canonical_blocks( block_database& bdb, uint32_t first, uint32_t last )
 {
    vector<char> buffer;
    uint32_t last_available = 0;
@@ -73,7 +73,7 @@ read_canonical_blocks( database& db, uint32_t first, uint32_t last )
 
    for( uint32_t num = first; num <= last; ++num )
    {
-      auto bytes = db.fetch_raw_block( num );
+      auto bytes = bdb.fetch_raw_block( num );
       if( !bytes )
          break; // gap: pruned or missing
       const auto& b = *bytes;
@@ -87,7 +87,7 @@ read_canonical_blocks( database& db, uint32_t first, uint32_t last )
    return { optional<vector<char>>( std::move( buffer ) ), last_available };
 }
 
-chunk_package package_chunk( database& db,
+chunk_package package_chunk( block_database& bdb,
                              uint32_t chunk_index,
                              uint32_t start_height,
                              uint32_t end_height,
@@ -107,11 +107,11 @@ chunk_package package_chunk( database& db,
    // block 0); end_block_id is the id of the final block.
    if( start_height > 0 )
    {
-      auto info = db.raw_block_pos_and_size( start_height );
+      auto info = bdb.raw_block_pos_and_size( start_height );
       if( info && info->block_size > 0 )
          pkg.start_block_id = info->block_id;
    }
-   auto end_info = db.raw_block_pos_and_size( end_height );
+   auto end_info = bdb.raw_block_pos_and_size( end_height );
    if( !end_info || end_info->block_size == 0 )
       FC_THROW_EXCEPTION( fc::key_not_found_exception,
                           "end block ${n} is not present in the block log", ("n", end_height) );
@@ -149,7 +149,7 @@ chunk_package package_chunk( database& db,
 
    for( uint32_t num = start_height + 1; num <= end_height; ++num )
    {
-      auto bytes = db.fetch_raw_block( num );
+      auto bytes = bdb.fetch_raw_block( num );
       if( !bytes )
          FC_THROW_EXCEPTION( fc::key_not_found_exception,
                              "block ${n} in chunk range is missing or pruned", ("n", num) );
@@ -198,17 +198,17 @@ chunk_package package_chunk( database& db,
    return pkg;
 }
 
-optional<vector<char>> segment_bytes( database& db, const segment_info& seg )
+optional<vector<char>> segment_bytes( block_database& bdb, const segment_info& seg )
 {
-   auto result = read_canonical_blocks( db, seg.start_height, seg.end_height );
+   auto result = read_canonical_blocks( bdb, seg.start_height, seg.end_height );
    if( !result.first )
       return optional<vector<char>>();
    return compress_segment( *result.first, seg.codec );
 }
 
-optional<vector<char>> segment_raw_bytes( database& db, const segment_info& seg )
+optional<vector<char>> segment_raw_bytes( block_database& bdb, const segment_info& seg )
 {
-   return read_canonical_blocks( db, seg.start_height, seg.end_height ).first;
+   return read_canonical_blocks( bdb, seg.start_height, seg.end_height ).first;
 }
 
 } }

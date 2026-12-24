@@ -37,7 +37,7 @@ bool verify_manifest( database& db, const chunk_manifest& manifest )
       ++expected_index;
 
       // per-segment integrity: hash the stored (codec) bytes
-      auto stored = segment_bytes( db, seg );
+      auto stored = segment_bytes( db.block_db(), seg );
       if( !stored )
          return false; // segment unavailable or gap in block log
       if( stored->size() != seg.stored_size )
@@ -50,7 +50,7 @@ bool verify_manifest( database& db, const chunk_manifest& manifest )
       }
 
       // chunk hash over canonical uncompressed bytes
-      auto raw = segment_raw_bytes( db, seg );
+      auto raw = segment_raw_bytes( db.block_db(), seg );
       if( !raw )
          return false;
       if( raw->size() != seg.uncompressed_size )
